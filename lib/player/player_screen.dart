@@ -142,9 +142,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     var t = _name(_list[_i]);
     final dot = t.lastIndexOf('.');
     if (dot > 0) t = t.substring(0, dot);
-    _chan
-        .invokeMethod('bgStart', {'title': t, 'playing': c.value.isPlaying})
-        .catchError((_) {});
+    _chan.invokeMethod('bgStart', {
+      'title': t,
+      'playing': c.value.isPlaying,
+      'pos': c.value.position.inMilliseconds,
+      'dur': c.value.duration.inMilliseconds,
+      'speed': _speed,
+      'hasPrev': _i > 0,
+      'hasNext': _i + 1 < _list.length,
+    }).catchError((_) {});
   }
 
   /// App left while playing: the sound moves to the background player.
@@ -211,6 +217,20 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (a == 'toggle') {
         _playPause();
         _bgSync();
+      } else if (a == 'next') {
+        if (_i + 1 < _list.length) _load(_i + 1);
+      } else if (a == 'prev') {
+        final c = _c;
+        if (c != null &&
+            (_i == 0 || c.value.position > const Duration(seconds: 3))) {
+          c.seekTo(Duration.zero);
+          _bgSync();
+        } else if (_i > 0) {
+          _load(_i - 1);
+        }
+      } else if (a.startsWith('seek:')) {
+        _c?.seekTo(Duration(milliseconds: int.tryParse(a.substring(5)) ?? 0));
+        _bgSync();
       } else if (a == 'stop') {
         _bgPlay = false;
         _c?.pause();
@@ -248,7 +268,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           .clamp(0.0, 1.0);
     } catch (_) {}
     await _load(_i);
-    _saveT = Timer.periodic(const Duration(seconds: 5), (_) => _savePos());
+    _saveT = Timer.periodic(const Duration(seconds: 5), (_) {
+      _savePos();
+      if (_bgOn && !_handoff && (_c?.value.isPlaying ?? false)) _bgSync();
+    });
   }
 
   List<String> _siblings(String path) {
