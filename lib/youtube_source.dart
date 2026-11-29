@@ -54,9 +54,12 @@ Future<List<MuxedStreamInfo>> _muxed(YoutubeExplode yt, VideoId id) async {
     [YoutubeApiClient.androidVr],
     [YoutubeApiClient.tv],
     [YoutubeApiClient.ios],
+    [YoutubeApiClient.safari],
+    [YoutubeApiClient.android],
   ];
   Object? lastError;
-  for (final clients in attempts) {
+  // two rounds: a short network hiccup then does not fail the whole load
+  for (final clients in [...attempts, ...attempts.take(2)]) {
     try {
       final m = clients == null
           ? await yt.videos.streams.getManifest(id)

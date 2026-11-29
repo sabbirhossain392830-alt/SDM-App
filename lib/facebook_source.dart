@@ -108,6 +108,9 @@ Future<SheetData> _load(String link) async {
     (link, _desktopUa),
     (link.replaceFirst(RegExp(r'//(www\.|web\.)?facebook\.com'), '//m.facebook.com'),
         _mobileUa),
+    (link.replaceFirst(RegExp(r'//(www\.|web\.)?facebook\.com'), '//mbasic.facebook.com'),
+        _mobileUa),
+    (link, _mobileUa),
   ];
   String? sd, hd, html;
   Object? lastError;
@@ -123,6 +126,12 @@ Future<SheetData> _load(String link) async {
         } else {
           sd ??= url;
         }
+      }
+      if (hd == null && sd == null) {
+        final og = _meta(page, 'og:video:secure_url') ??
+            _meta(page, 'og:video:url') ??
+            _meta(page, 'og:video');
+        if (og != null && og.startsWith('http')) sd = og;
       }
       if (hd != null || sd != null) break;
     } catch (e) {
