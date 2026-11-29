@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:just_audio/just_audio.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import '../l10n.dart';
 import '../link_intake.dart' show rootNavigatorKey;
 import '../open_file.dart' show openExternal;
+import 'bg_audio.dart';
 import 'subtitles.dart';
 
 const _chan = MethodChannel('drom/player');
@@ -94,10 +94,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _bgPlay = false; // keep playing when the app is left
   // When the app is left, the sound moves to a plain audio player (the video
   // surface is gone then) and comes back to the picture on return.
-  AudioPlayer? _ap;
-  StreamSubscription<PlayerState>? _apSub;
-  bool _handoff = false;
-  int _bgI = 0;
+  bool _handoff = false; // the sound is with BgAudio right now
+  Future<bool>? _handoffF;
   bool _landscape = true;
   bool _ended = false;
 
@@ -135,98 +133,58 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool get _bgOn => _bgPlay || _isAudio;
 
   void _bgSync() {
+    if (_handoff) return; // BgAudio keeps its own notification
     final c = _c;
-    if (!_bgOn || (c == null && !_handoff) || _list.isEmpty) {
+    if (!_bgOn || c == null || _list.isEmpty) {
       _chan.invokeMethod('bgStop').catchError((_) {});
       return;
     }
-    final idx = _handoff ? _bgI : _i;
-    final playingNow = _handoff ? (_ap?.playing ?? false) : c!.value.isPlaying;
-    var t = _name(_list[idx]);
+    var t = _name(_list[_i]);
     final dot = t.lastIndexOf('.');
     if (dot > 0) t = t.substring(0, dot);
     _chan
-        .invokeMethod('bgStart', {'title': t, 'playing': playingNow})
+        .invokeMethod('bgStart', {'title': t, 'playing': c.value.isPlaying})
         .catchError((_) {});
   }
 
+  /// App left while playing: the sound moves to the background player.
   Future<void> _toBackground() async {
     final c = _c;
     if (c == null || _handoff || !c.value.isPlaying) return;
-    _handoff = true;
-    _bgI = _i;
     final pos = c.value.position;
+    _handoff = true;
     await c.pause();
-    try {
-      final ap = _ap ??= AudioPlayer();
-      await ap.setFilePath(_list[_bgI]);
-      await ap.setSpeed(_speed);
-      await ap.seek(pos);
-      _apSub?.cancel();
-      _apSub = ap.playerStateStream.listen((st) {
-        if (st.processingState == ProcessingState.completed) _bgNext();
-      });
-      unawaited(ap.play());
-      _bgSync();
-    } catch (_) {
-      // could not hand over: go back to the normal player
-      _handoff = false;
-      _bgSync();
-    }
+    _handoffF = BgAudio.instance.start(
+        list: _list, index: _i, pos: pos, speed: _speed, repeat: _repeat);
   }
 
-  Future<void> _bgNext() async {
-    final ap = _ap;
-    if (ap == null || !_handoff) return;
-    int? next;
-    if (_repeat == 1) {
-      next = _bgI;
-    } else if (_bgI + 1 < _list.length) {
-      next = _bgI + 1;
-    } else if (_repeat == 2 && _list.length > 1) {
-      next = 0;
-    }
-    if (next == null) {
-      await ap.pause();
+  /// Back in the app: the sound moves back to the picture.
+  Future<void> _fromBackground() async {
+    if (!_handoff) return;
+    try {
+      await _handoffF;
+    } catch (_) {}
+    _handoff = false;
+    final r = await BgAudio.instance.take();
+    if (r == null || !mounted) {
       _bgSync();
       return;
     }
-    _bgI = next;
     try {
-      await ap.setFilePath(_list[next]);
-      await ap.seek(Duration.zero);
-      unawaited(ap.play());
-    } catch (_) {}
-    _bgSync();
-  }
-
-  Future<void> _fromBackground() async {
-    if (!_handoff) return;
-    _handoff = false;
-    final ap = _ap;
-    final pos = ap?.position ?? Duration.zero;
-    final playing = ap?.playing ?? false;
-    _apSub?.cancel();
-    _apSub = null;
-    try {
-      await ap?.stop();
-    } catch (_) {}
-    if (!mounted) return;
-    try {
-      if (_bgI != _i) {
-        await _prefs?.setInt('pos:${_list[_bgI]}', pos.inMilliseconds);
-        await _load(_bgI);
-        if (!playing) await _c?.pause();
+      if (r.index != _i) {
+        await _prefs?.setInt('pos:${r.path}', r.pos.inMilliseconds);
+        await _load(r.index);
+        if (!r.playing) await _c?.pause();
       } else {
         final c = _c;
         if (c != null) {
-          await c.seekTo(pos);
-          if (playing) await c.play();
+          await c.seekTo(r.pos);
+          if (r.playing) await c.play();
         }
       }
     } catch (_) {
-      await _prefs?.setInt('pos:${_list[_bgI]}', pos.inMilliseconds);
-      await _load(_bgI);
+      await _prefs?.setInt('pos:${r.path}', r.pos.inMilliseconds);
+      await _load(r.index);
     }
     if (mounted) setState(() {});
     _bgSync();
@@ -247,45 +205,36 @@ class _PlayerScreenState extends State<PlayerScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    _chan.setMethodCallHandler((call) async {
-      if (call.method == 'bgAction' && mounted) {
-        if (call.arguments == 'toggle') {
-          if (_handoff) {
-            final ap = _ap;
-            if (ap != null) {
-              if (ap.playing) {
-                await ap.pause();
-              } else {
-                unawaited(ap.play());
-              }
-            }
-          } else {
-            _playPause();
-          }
-          _bgSync();
-        } else if (call.arguments == 'stop') {
-          _bgPlay = false;
-          if (_handoff) {
-            await _ap?.pause();
-          } else {
-            await _c?.pause();
-          }
-          if (mounted) setState(() {});
-        }
+    final bg = BgAudio.instance;
+    bg.fg = (a) {
+      if (!mounted) return;
+      if (a == 'toggle') {
+        _playPause();
+        _bgSync();
+      } else if (a == 'stop') {
+        _bgPlay = false;
+        _c?.pause();
+        setState(() {});
       }
-      if (call.method == 'pip' && mounted) {
-        setState(() {
-          _pip = call.arguments == true;
-          if (!_pip) _ui = true;
-        });
-      }
-    });
+    };
+    bg.onPip = (v) {
+      if (!mounted) return;
+      setState(() {
+        _pip = v;
+        if (!v) _ui = true;
+      });
+    };
     _init();
   }
 
   Future<void> _init() async {
     _prefs = await SharedPreferences.getInstance();
     _bgPlay = _prefs?.getBool('bg_play') ?? false;
+    // opened again while it plays in the background: carry on from there
+    final bgr = await BgAudio.instance.take();
+    if (bgr != null && bgr.path == widget.path) {
+      await _prefs?.setInt('pos:${bgr.path}', bgr.pos.inMilliseconds);
+    }
     _list = _siblings(widget.path);
     _i = _list.indexOf(widget.path);
     if (_i < 0) {
@@ -733,10 +682,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     _saveT?.cancel();
     _hudT?.cancel();
     _sleepT?.cancel();
-    _chan.setMethodCallHandler(null);
-    _chan.invokeMethod('bgStop').catchError((_) {});
-    _apSub?.cancel();
-    _ap?.dispose();
+    BgAudio.instance.fg = null;
+    BgAudio.instance.onPip = null;
+    final cc = _c;
+    if (!_handoff) {
+      if (_bgOn && cc != null && cc.value.isPlaying && _list.isNotEmpty) {
+        // Back pressed while playing: the sound carries on in the background
+        BgAudio.instance.start(
+            list: _list,
+            index: _i,
+            pos: cc.value.position,
+            speed: _speed,
+            repeat: _repeat);
+      } else {
+        _chan.invokeMethod('bgStop').catchError((_) {});
+      }
+    }
     _chan.invokeMethod('keepOn', false).catchError((_) {});
     _chan.invokeMethod('setBrightness', -1.0).catchError((_) {});
     _c?.removeListener(_onTick);
@@ -799,7 +760,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_locked,
+      canPop: !_locked && _panel == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_locked) {
+          _showHud(Icons.lock_rounded, tr('Unlock first'));
+        } else if (_panel != null) {
+          setState(() => _panel = null);
+        }
+      },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: LayoutBuilder(builder: (context, box) {
@@ -1132,6 +1101,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                           fontSize: 16,
                           fontWeight: FontWeight.w500)),
                 ),
+                if (!_isAudio)
+                  IconButton(
+                    tooltip: tr('Play in background'),
+                    iconSize: 28,
+                    color: _bgPlay ? const Color(0xFF6FA3FF) : Colors.white,
+                    icon: const Icon(Icons.headphones_rounded),
+                    onPressed: _toggleBg,
+                  ),
                 plain(Icons.music_note_rounded,
                     () => setState(() => _panel = _Panel.audio)),
                 if (!_isAudio)
@@ -1280,16 +1257,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                     alignment: Alignment.centerRight,
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       if (!_isAudio) plain(Icons.aspect_ratio_rounded, _cycleFit, size: 26),
-                      if (!_isAudio)
-                        IconButton(
-                          tooltip: tr('Play in background'),
-                          iconSize: 26,
-                          color: _bgPlay
-                              ? const Color(0xFF6FA3FF)
-                              : Colors.white,
-                          icon: const Icon(Icons.headphones_rounded),
-                          onPressed: _toggleBg,
-                        ),
                       if (!_isAudio)
                         plain(Icons.picture_in_picture_alt_rounded, _enterPip,
                             size: 26),
