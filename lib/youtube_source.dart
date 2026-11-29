@@ -12,43 +12,82 @@ bool isYoutubeLink(String url) {
   return hosts.any((h) => host == h || host.endsWith('.$h'));
 }
 
-/// One thing the person can download: a video (with sound) or audio only.
+enum _Kind { muxed, audio, videoOnly }
+
+/// One thing the person can download.
 class _Choice {
-  final bool isAudio;
+  final _Kind kind;
   final String label; // "720p - MP4"
   final Uri url;
   final int bytes; // -1 = unknown
   final String ext; // file extension without the dot
   final String mime;
+  final int rank; // bigger = better (used for sorting)
   const _Choice({
-    required this.isAudio,
+    required this.kind,
     required this.label,
     required this.url,
     required this.bytes,
     required this.ext,
     required this.mime,
+    required this.rank,
   });
 }
 
 class _Loaded {
   final String title;
-  final List<_Choice> video;
-  final List<_Choice> audio;
-  const _Loaded(this.title, this.video, this.audio);
+  final String author;
+  final String? duration;
+  final String? thumbnail;
+  final List<_Choice> muxed; // video + sound in one file
+  final List<_Choice> audio; // sound only
+  final List<_Choice> videoOnly; // picture only (no sound), higher quality
+  const _Loaded({
+    required this.title,
+    required this.author,
+    required this.duration,
+    required this.thumbnail,
+    required this.muxed,
+    required this.audio,
+    required this.videoOnly,
+  });
+
+  bool get isEmpty => muxed.isEmpty && audio.isEmpty && videoOnly.isEmpty;
 }
 
-/// Quality text like "720p". The package's field name has changed between
-/// versions, so this reads it safely and falls back to "Video".
+// The package changes some field names between versions, so the uncertain
+// ones are read safely (a missing field gives a default, never a crash).
+
+int _height(Object stream) {
+  try {
+    final h = (stream as dynamic).videoResolution.height;
+    if (h is int && h > 0) return h;
+  } catch (_) {}
+  try {
+    final q = (stream as dynamic).videoQualityLabel;
+    if (q is String) {
+      final m = RegExp(r'\d+').firstMatch(q);
+      if (m != null) return int.parse(m.group(0)!);
+    }
+  } catch (_) {}
+  return 0;
+}
+
 String _quality(Object stream) {
   try {
     final q = (stream as dynamic).videoQualityLabel;
     if (q is String && q.isNotEmpty) return q;
   } catch (_) {}
+  final h = _height(stream);
+  return h > 0 ? '${h}p' : 'Video';
+}
+
+int _kbps(Object stream) {
   try {
-    final h = (stream as dynamic).videoResolution.height;
-    if (h is int && h > 0) return '${h}p';
+    final k = (stream as dynamic).bitrate.kiloBitsPerSecond;
+    if (k is num && k > 0) return k.round();
   } catch (_) {}
-  return 'Video';
+  return 0;
 }
 
 String _cleanTitle(String t) {
@@ -56,57 +95,164 @@ String _cleanTitle(String t) {
   return s.isEmpty ? 'youtube_video' : s;
 }
 
+String _fmtDuration(Duration? d) {
+  if (d == null || d.inSeconds <= 0) return '';
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:$m:$s' : '${d.inMinutes}:$s';
+}
+
+/// Gets the list of streams. YouTube blocks some request types at times, so
+/// if the normal way fails or comes back empty, other "clients" are tried one
+/// by one before giving up.
+Future<StreamManifest> _manifest(YoutubeExplode yt, VideoId id) async {
+  final attempts = <List<YoutubeApiClient>?>[
+    null, // the package's own default choice
+    [YoutubeApiClient.androidVr],
+    [YoutubeApiClient.tv],
+    [YoutubeApiClient.safari],
+    [YoutubeApiClient.android],
+    [YoutubeApiClient.ios],
+  ];
+  Object? lastError;
+  for (final clients in attempts) {
+    try {
+      final m = clients == null
+          ? await yt.videos.streams.getManifest(id)
+          : await yt.videos.streams.getManifest(id, ytClients: clients);
+      if (m.streams.isNotEmpty) return m;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError ?? StateError('No streams were returned for this video.');
+}
+
 Future<_Loaded> _load(String link) async {
   final yt = YoutubeExplode();
   try {
     final video = await yt.videos.get(link);
-    final manifest = await yt.videos.streams.getManifest(video.id);
+    final manifest = await _manifest(yt, video.id);
 
-    // Video WITH sound (one file). Biggest file first = best quality first.
-    final muxed = manifest.muxed.toList()
-      ..sort((a, b) => b.size.totalBytes.compareTo(a.size.totalBytes));
-    final videos = <_Choice>[];
-    final seen = <String>{};
-    for (final s in muxed) {
+    // 1) Video WITH sound (one file, works everywhere).
+    final muxedAll = manifest.muxed.toList()
+      ..sort((a, b) {
+        final c = _height(b).compareTo(_height(a));
+        return c != 0 ? c : b.size.totalBytes.compareTo(a.size.totalBytes);
+      });
+    final muxed = <_Choice>[];
+    final seenM = <String>{};
+    for (final s in muxedAll) {
       final ext = s.container.name.toLowerCase();
       final label = '${_quality(s)} - ${ext.toUpperCase()}';
-      if (!seen.add(label)) continue;
-      videos.add(_Choice(
-        isAudio: false,
+      if (!seenM.add(label)) continue;
+      muxed.add(_Choice(
+        kind: _Kind.muxed,
         label: label,
         url: s.url,
         bytes: s.size.totalBytes,
         ext: ext,
         mime: 'video/$ext',
+        rank: _height(s),
       ));
     }
 
-    // Audio only: the biggest (best) file of each container type.
+    // 2) Audio only: best file of each container type, best first.
     final audioAll = manifest.audioOnly.toList()
       ..sort((a, b) => b.size.totalBytes.compareTo(a.size.totalBytes));
-    final audios = <_Choice>[];
-    final seenAudio = <String>{};
+    final audio = <_Choice>[];
+    final seenA = <String>{};
     for (final s in audioAll) {
       final c = s.container.name.toLowerCase();
-      if (!seenAudio.add(c)) continue;
-      // MP4 container with only audio is an .m4a file
+      if (!seenA.add(c)) continue;
+      // an MP4 container holding only sound is an .m4a file
       final ext = c == 'mp4' ? 'm4a' : c;
-      audios.add(_Choice(
-        isAudio: true,
-        label: 'Audio - ${ext.toUpperCase()}',
+      final kb = _kbps(s);
+      audio.add(_Choice(
+        kind: _Kind.audio,
+        label: kb > 0
+            ? 'Audio - ${ext.toUpperCase()} - ${kb}kbps'
+            : 'Audio - ${ext.toUpperCase()}',
         url: s.url,
         bytes: s.size.totalBytes,
         ext: ext,
         mime: 'audio/$c',
+        rank: kb,
       ));
     }
-    return _Loaded(video.title, videos, audios);
+
+    // 3) Picture only: higher quality (1080p and more) but WITHOUT sound.
+    final voAll = manifest.videoOnly.toList()
+      ..sort((a, b) {
+        final c = _height(b).compareTo(_height(a));
+        return c != 0 ? c : b.size.totalBytes.compareTo(a.size.totalBytes);
+      });
+    final videoOnly = <_Choice>[];
+    final seenV = <String>{};
+    final bestMuxed = muxed.isEmpty ? 0 : muxed.first.rank;
+    for (final s in voAll) {
+      // only show the ones that are better than what already has sound
+      if (_height(s) <= bestMuxed) continue;
+      final ext = s.container.name.toLowerCase();
+      final label = '${_quality(s)} - ${ext.toUpperCase()}';
+      if (!seenV.add(label)) continue;
+      videoOnly.add(_Choice(
+        kind: _Kind.videoOnly,
+        label: label,
+        url: s.url,
+        bytes: s.size.totalBytes,
+        ext: ext,
+        mime: 'video/$ext',
+        rank: _height(s),
+      ));
+    }
+
+    String? thumb;
+    try {
+      thumb = video.thumbnails.mediumResUrl;
+    } catch (_) {}
+
+    return _Loaded(
+      title: video.title,
+      author: video.author,
+      duration: _fmtDuration(video.duration),
+      thumbnail: thumb,
+      muxed: muxed,
+      audio: audio,
+      videoOnly: videoOnly,
+    );
   } finally {
     yt.close();
   }
 }
 
-/// Bottom sheet: shows the video name and what can be downloaded.
+/// A short, readable reason for a failure.
+String _friendlyError(Object? e) {
+  final t = (e ?? '').toString().toLowerCase();
+  if (t.contains('socket') ||
+      t.contains('failed host') ||
+      t.contains('timeout') ||
+      t.contains('network')) {
+    return 'No internet connection, or it is too slow. Check it and try again.';
+  }
+  if (t.contains('unavailable') ||
+      t.contains('private') ||
+      t.contains('deleted')) {
+    return 'This video is private, deleted or not available in your country.';
+  }
+  if (t.contains('age') || t.contains('sign in') || t.contains('login')) {
+    return 'YouTube needs a sign-in to play this video (age limit or '
+        'members only), so it cannot be downloaded.';
+  }
+  if (t.contains('live') || t.contains('stream')) {
+    return 'This is a live stream or has no downloadable file right now. '
+        'Try again after it ends.';
+  }
+  return 'Could not read this video. Check the link and try again.';
+}
+
+/// Bottom sheet: shows the video and what can be downloaded.
 Future<void> showYoutubeSheet(BuildContext context, String link) {
   return showSdmSheet<void>(context, builder: (_) => _YoutubeSheet(link: link));
 }
@@ -120,7 +266,9 @@ class _YoutubeSheet extends StatefulWidget {
 }
 
 class _YoutubeSheetState extends State<_YoutubeSheet> {
-  late final Future<_Loaded> _future = _load(widget.link);
+  late Future<_Loaded> _future = _load(widget.link);
+
+  void _retry() => setState(() => _future = _load(widget.link));
 
   Future<void> _pick(_Loaded data, _Choice c) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -128,15 +276,16 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
     void say(String m) => messenger?.showSnackBar(
         SnackBar(behavior: SnackBarBehavior.floating, content: Text(m)));
     try {
+      final suffix = c.kind == _Kind.videoOnly ? ' (no sound)' : '';
       await DownloadManager.instance.addUrl(
         c.url.toString(),
-        suggestedName: '${_cleanTitle(data.title)}.${c.ext}',
+        suggestedName: '${_cleanTitle(data.title)}$suffix.${c.ext}',
         // The stream link comes from the player API, so SDM does not probe
-        // it again. Audio-only (adaptive) streams are served in byte-range
-        // pieces by YouTube, so they are downloaded with ranges; a plain
+        // it again. YouTube serves the separate audio and picture streams in
+        // byte-range pieces, so those are downloaded with ranges; a plain
         // single request for them is often refused.
         probe: ProbeResult(c.bytes > 0 ? c.bytes : -1,
-            c.isAudio && c.bytes > 0, null, c.mime),
+            c.kind != _Kind.muxed && c.bytes > 0, null, c.mime),
       );
       say('Download started');
     } catch (e) {
@@ -144,12 +293,83 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
     }
   }
 
+  Widget _header(_Loaded d) {
+    final sub = [
+      if (d.author.isNotEmpty) d.author,
+      if ((d.duration ?? '').isNotEmpty) d.duration!,
+    ].join('  -  ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (d.thumbnail != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.network(
+                d.thumbnail!,
+                width: 112,
+                height: 63,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    const SizedBox(width: 112, height: 63),
+              ),
+            ),
+          if (d.thumbnail != null) const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  d.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                if (sub.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 2),
+        child: Text(text,
+            style: Theme.of(context)
+                .textTheme
+                .labelLarge
+                ?.copyWith(color: Theme.of(context).colorScheme.primary)),
+      );
+
+  Widget _tile(_Loaded d, _Choice c) => ListTile(
+        dense: true,
+        leading: Icon(c.kind == _Kind.audio
+            ? Icons.music_note
+            : c.kind == _Kind.videoOnly
+                ? Icons.videocam_off_outlined
+                : Icons.movie),
+        title: Text(c.label),
+        subtitle: Text(c.bytes > 0 ? formatBytes(c.bytes) : 'Size unknown'),
+        trailing: const Icon(Icons.download),
+        onTap: () => _pick(d, c),
+      );
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.7),
+            maxHeight: MediaQuery.of(context).size.height * 0.8),
         child: FutureBuilder<_Loaded>(
           future: _future,
           builder: (context, snap) {
@@ -159,44 +379,39 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
                 child: Center(child: CircularProgressIndicator()),
               );
             }
-            if (snap.hasError || snap.data == null) {
+            if (snap.hasError || snap.data == null || snap.data!.isEmpty) {
               return Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Could not read this video. Check the link and your '
-                  'internet, then try again.\n\n${snap.error ?? ''}',
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(snap.data != null && snap.data!.isEmpty
+                        ? 'No downloadable file was found for this video.'
+                        : _friendlyError(snap.error)),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: _retry,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Try again'),
+                    ),
+                  ],
                 ),
               );
             }
-            final data = snap.data!;
-            final all = [...data.video, ...data.audio];
+            final d = snap.data!;
             return ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.only(bottom: 12),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text(
-                    data.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                if (all.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('No downloadable stream found.'),
-                  ),
-                for (final c in all)
-                  ListTile(
-                    leading: Icon(c.isAudio ? Icons.music_note : Icons.movie),
-                    title: Text(c.label),
-                    subtitle:
-                        Text(c.bytes > 0 ? formatBytes(c.bytes) : 'Size unknown'),
-                    trailing: const Icon(Icons.download),
-                    onTap: () => _pick(data, c),
-                  ),
+                _header(d),
+                if (d.muxed.isNotEmpty) _section('Video with sound'),
+                for (final c in d.muxed) _tile(d, c),
+                if (d.audio.isNotEmpty) _section('Audio only'),
+                for (final c in d.audio) _tile(d, c),
+                if (d.videoOnly.isNotEmpty)
+                  _section('Higher quality - picture only, no sound'),
+                for (final c in d.videoOnly) _tile(d, c),
               ],
             );
           },
