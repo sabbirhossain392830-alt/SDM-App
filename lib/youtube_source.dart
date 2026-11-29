@@ -35,7 +35,11 @@ class _Choice {
     required this.mime,
     required this.rank,
     this.headers,
+    this.plain = false,
   });
+
+  /// true = one plain file (video with sound); false = a separate stream
+  final bool plain;
 }
 
 /// How a separate audio / picture stream can be downloaded (found by testing).
@@ -254,6 +258,7 @@ Future<_Loaded> _load(String link) async {
       final label = '${_quality(s)} - ${ext.toUpperCase()}';
       if (!seenM.add(label)) continue;
       muxed.add(_Choice(
+        plain: true,
         kind: _Kind.muxed,
         label: label,
         url: s.url,
@@ -314,6 +319,29 @@ Future<_Loaded> _load(String link) async {
         rank: _height(s),
         headers: access?.headers,
       ));
+    }
+
+    // If YouTube refuses the separate audio / picture streams (every tested
+    // way failed), they cannot be downloaded: hide them, and offer the sound
+    // of the smallest video-with-sound file instead (that kind always works).
+    if (access == null && (audio.isNotEmpty || videoOnly.isNotEmpty)) {
+      audio.clear();
+      videoOnly.clear();
+      final small = muxed.where((c) => c.bytes > 0).toList()
+        ..sort((a, b) => a.bytes.compareTo(b.bytes));
+      if (small.isNotEmpty) {
+        final s = small.first;
+        audio.add(_Choice(
+          kind: _Kind.audio,
+          label: 'Audio (taken from the ${s.label.split(' - ').first} video)',
+          url: s.url,
+          bytes: s.bytes,
+          ext: 'm4a',
+          mime: 'audio/mp4',
+          rank: 0,
+          plain: true,
+        ));
+      }
     }
 
     String? thumb;
@@ -414,14 +442,14 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
         c.url.toString(),
         // only for the separate audio / picture streams; the one-file video
         // with sound already works and stays exactly as it was
-        headers: c.kind == _Kind.muxed ? null : (c.headers ?? _headersFor(c.url)),
+        headers: c.plain ? null : (c.headers ?? _headersFor(c.url)),
         suggestedName: '${_cleanTitle(data.title)}$suffix.${c.ext}',
         // The stream link comes from the player API, so SDM does not probe
         // it again. YouTube serves the separate audio and picture streams in
         // byte-range pieces, so those are downloaded with ranges; a plain
         // single request for them is often refused.
         probe: ProbeResult(c.bytes > 0 ? c.bytes : -1,
-            c.kind != _Kind.muxed && c.bytes > 0, null, c.mime),
+            !c.plain && c.bytes > 0, null, c.mime),
       );
       say('Download started');
     } catch (e) {
@@ -552,8 +580,10 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                     child: Text(
-                      'Audio / HD streams may be refused by YouTube '
-                      'right now. Test: ${d.diag}',
+                      'YouTube is refusing separate audio and HD streams '
+                      'right now, so the audio is taken from a small video '
+                      'file (bigger than a normal audio file). '
+                      'Test: ${d.diag}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
