@@ -25,6 +25,13 @@ class MediaMeta {
   static Future<void> _tail = Future.value();
   static Directory? _dir;
 
+  /// Tells Android that a file is new, so music / gallery apps list it.
+  static Future<void> scan(String path) async {
+    try {
+      await _chan.invokeMethod<bool>('scan', {'path': path});
+    } catch (_) {}
+  }
+
   static Future<MediaInfo?> of(String path, {required bool audio}) =>
       _mem.putIfAbsent(path, () {
         final c = Completer<MediaInfo?>();

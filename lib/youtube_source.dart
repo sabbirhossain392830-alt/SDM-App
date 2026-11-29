@@ -333,7 +333,7 @@ Future<_Loaded> _load(String link) async {
         final s = small.first;
         audio.add(_Choice(
           kind: _Kind.audio,
-          label: 'Audio (taken from the ${s.label.split(' - ').first} video)',
+          label: 'Audio - M4A',
           url: s.url,
           bytes: s.bytes,
           ext: 'm4a',
@@ -436,21 +436,33 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
     Navigator.of(context).pop();
     void say(String m) => messenger?.showSnackBar(
         SnackBar(behavior: SnackBarBehavior.floating, content: Text(m)));
+    final suffix = c.kind == _Kind.videoOnly ? ' (no sound)' : '';
+    // Songs go to the phone's Music folder, videos to its Movies folder, so
+    // the music app and the gallery list them.
+    final dir = c.kind == _Kind.audio
+        ? '/storage/emulated/0/Music/SDM'
+        : '/storage/emulated/0/Movies/SDM';
+    Future<void> add(String? folder) => DownloadManager.instance.addUrl(
+          c.url.toString(),
+          // only for the separate audio / picture streams; the one-file video
+          // with sound already works and stays exactly as it was
+          headers: c.plain ? null : (c.headers ?? _headersFor(c.url)),
+          suggestedName: '${_cleanTitle(data.title)}$suffix.${c.ext}',
+          dirPath: folder,
+          // The stream link comes from the player API, so SDM does not probe
+          // it again. YouTube serves the separate audio and picture streams
+          // in byte-range pieces, so those are downloaded with ranges; a
+          // plain single request for them is often refused.
+          probe: ProbeResult(c.bytes > 0 ? c.bytes : -1,
+              !c.plain && c.bytes > 0, null, c.mime),
+        );
     try {
-      final suffix = c.kind == _Kind.videoOnly ? ' (no sound)' : '';
-      await DownloadManager.instance.addUrl(
-        c.url.toString(),
-        // only for the separate audio / picture streams; the one-file video
-        // with sound already works and stays exactly as it was
-        headers: c.plain ? null : (c.headers ?? _headersFor(c.url)),
-        suggestedName: '${_cleanTitle(data.title)}$suffix.${c.ext}',
-        // The stream link comes from the player API, so SDM does not probe
-        // it again. YouTube serves the separate audio and picture streams in
-        // byte-range pieces, so those are downloaded with ranges; a plain
-        // single request for them is often refused.
-        probe: ProbeResult(c.bytes > 0 ? c.bytes : -1,
-            !c.plain && c.bytes > 0, null, c.mime),
-      );
+      try {
+        await add(dir);
+      } catch (_) {
+        // that folder cannot be used (no storage permission): normal folder
+        await add(null);
+      }
       say('Download started');
     } catch (e) {
       say('$e');
@@ -523,8 +535,15 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
                 ? Icons.videocam_off_outlined
                 : Icons.movie),
         title: Text(c.label),
-        subtitle: Text(c.bytes > 0 ? formatBytes(c.bytes) : 'Size unknown'),
-        trailing: const Icon(Icons.download),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(c.bytes > 0 ? formatBytes(c.bytes) : '',
+                style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(width: 10),
+            const Icon(Icons.download_rounded),
+          ],
+        ),
         onTap: () => _pick(d, c),
       );
 
@@ -569,24 +588,13 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
               padding: const EdgeInsets.only(bottom: 12),
               children: [
                 _header(d),
-                if (d.muxed.isNotEmpty) _section('Video with sound'),
+                if (d.muxed.isNotEmpty) _section('Video'),
                 for (final c in d.muxed) _tile(d, c),
-                if (d.audio.isNotEmpty) _section('Audio only'),
+                if (d.audio.isNotEmpty) _section('Audio'),
                 for (final c in d.audio) _tile(d, c),
                 if (d.videoOnly.isNotEmpty)
-                  _section('Higher quality - picture only, no sound'),
+                  _section('HD video (no sound)'),
                 for (final c in d.videoOnly) _tile(d, c),
-                if (d.diag.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: Text(
-                      'YouTube is refusing separate audio and HD streams '
-                      'right now, so the audio is taken from a small video '
-                      'file (bigger than a normal audio file). '
-                      'Test: ${d.diag}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
               ],
             );
           },

@@ -226,7 +226,17 @@ class MainActivity : FlutterActivity() {
 
         // Thumbnails and length of videos / songs, made by Android itself.
         MethodChannel(messenger, "drom/media").setMethodCallHandler { call, result ->
-            if (call.method != "info") {
+            if (call.method == "scan") {
+                // a new file in Music / Movies: let the music app and gallery see it
+                try {
+                    val p = call.argument<String>("path")
+                    if (p != null) {
+                        android.media.MediaScannerConnection.scanFile(ctx, arrayOf(p), null, null)
+                    }
+                } catch (e: Exception) {
+                }
+                result.success(true)
+            } else if (call.method != "info") {
                 result.notImplemented()
             } else {
                 val path = call.argument<String>("path")
@@ -245,6 +255,15 @@ class MainActivity : FlutterActivity() {
                                 val o = BitmapFactory.Options()
                                 o.inSampleSize = 4
                                 bmp = BitmapFactory.decodeByteArray(pic, 0, pic.size, o)
+                            }
+                            if (bmp == null) {
+                                // no cover inside: a song that came from a video
+                                // still has a picture track, so show a frame of it
+                                try {
+                                    val at = Math.min(dur * 1000 / 10, 8_000_000L)
+                                    bmp = r.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                } catch (e: Exception) {
+                                }
                             }
                         } else {
                             val at = Math.min(dur * 1000 / 10, 8_000_000L)

@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'hls.dart';
+import 'media_thumb.dart';
 import 'models.dart';
 
 /// Pieces of a download started by an older version (no marker file).
@@ -897,6 +898,13 @@ class DownloadManager extends ChangeNotifier {
       item.downloaded = item.total > 0 ? item.total : item.downloaded;
       item.status = DlStatus.completed;
       item.speed = 0;
+      // saved in the phone's Music / Movies folder: tell Android, so the file
+      // shows up at once in the music app and the gallery
+      final dp = item.dirPath;
+      if (dp.startsWith('/storage/emulated/0/Music') ||
+          dp.startsWith('/storage/emulated/0/Movies')) {
+        MediaMeta.scan(item.savePath);
+      }
     } on DioException catch (e) {
       run.ticker?.cancel();
       item.speed = 0;
