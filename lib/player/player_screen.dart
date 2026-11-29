@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,6 +92,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _locked = false;
   bool _pip = false;
   bool _bgPlay = false; // keep playing when the app is left
+  // When the app is left, the sound moves to a plain audio player (the video
+  // surface is gone then) and comes back to the picture on return.
+  AudioPlayer? _ap;
+  StreamSubscription<PlayerState>? _apSub;
+  bool _handoff = false;
+  int _bgI = 0;
   bool _landscape = true;
   bool _ended = false;
 
@@ -129,16 +136,100 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _bgSync() {
     final c = _c;
-    if (!_bgOn || c == null || _list.isEmpty) {
+    if (!_bgOn || (c == null && !_handoff) || _list.isEmpty) {
       _chan.invokeMethod('bgStop').catchError((_) {});
       return;
     }
-    var t = _name(_list[_i]);
+    final idx = _handoff ? _bgI : _i;
+    final playingNow = _handoff ? (_ap?.playing ?? false) : c!.value.isPlaying;
+    var t = _name(_list[idx]);
     final dot = t.lastIndexOf('.');
     if (dot > 0) t = t.substring(0, dot);
     _chan
-        .invokeMethod('bgStart', {'title': t, 'playing': c.value.isPlaying})
+        .invokeMethod('bgStart', {'title': t, 'playing': playingNow})
         .catchError((_) {});
+  }
+
+  Future<void> _toBackground() async {
+    final c = _c;
+    if (c == null || _handoff || !c.value.isPlaying) return;
+    _handoff = true;
+    _bgI = _i;
+    final pos = c.value.position;
+    await c.pause();
+    try {
+      final ap = _ap ??= AudioPlayer();
+      await ap.setFilePath(_list[_bgI]);
+      await ap.setSpeed(_speed);
+      await ap.seek(pos);
+      _apSub?.cancel();
+      _apSub = ap.playerStateStream.listen((st) {
+        if (st.processingState == ProcessingState.completed) _bgNext();
+      });
+      unawaited(ap.play());
+      _bgSync();
+    } catch (_) {
+      // could not hand over: go back to the normal player
+      _handoff = false;
+      _bgSync();
+    }
+  }
+
+  Future<void> _bgNext() async {
+    final ap = _ap;
+    if (ap == null || !_handoff) return;
+    int? next;
+    if (_repeat == 1) {
+      next = _bgI;
+    } else if (_bgI + 1 < _list.length) {
+      next = _bgI + 1;
+    } else if (_repeat == 2 && _list.length > 1) {
+      next = 0;
+    }
+    if (next == null) {
+      await ap.pause();
+      _bgSync();
+      return;
+    }
+    _bgI = next;
+    try {
+      await ap.setFilePath(_list[next]);
+      await ap.seek(Duration.zero);
+      unawaited(ap.play());
+    } catch (_) {}
+    _bgSync();
+  }
+
+  Future<void> _fromBackground() async {
+    if (!_handoff) return;
+    _handoff = false;
+    final ap = _ap;
+    final pos = ap?.position ?? Duration.zero;
+    final playing = ap?.playing ?? false;
+    _apSub?.cancel();
+    _apSub = null;
+    try {
+      await ap?.stop();
+    } catch (_) {}
+    if (!mounted) return;
+    try {
+      if (_bgI != _i) {
+        await _prefs?.setInt('pos:${_list[_bgI]}', pos.inMilliseconds);
+        await _load(_bgI);
+        if (!playing) await _c?.pause();
+      } else {
+        final c = _c;
+        if (c != null) {
+          await c.seekTo(pos);
+          if (playing) await c.play();
+        }
+      }
+    } catch (_) {
+      await _prefs?.setInt('pos:${_list[_bgI]}', pos.inMilliseconds);
+      await _load(_bgI);
+    }
+    if (mounted) setState(() {});
+    _bgSync();
   }
 
   void _toggleBg() {
@@ -159,11 +250,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     _chan.setMethodCallHandler((call) async {
       if (call.method == 'bgAction' && mounted) {
         if (call.arguments == 'toggle') {
-          _playPause();
+          if (_handoff) {
+            final ap = _ap;
+            if (ap != null) {
+              if (ap.playing) {
+                await ap.pause();
+              } else {
+                unawaited(ap.play());
+              }
+            }
+          } else {
+            _playPause();
+          }
           _bgSync();
         } else if (call.arguments == 'stop') {
           _bgPlay = false;
-          await _c?.pause();
+          if (_handoff) {
+            await _ap?.pause();
+          } else {
+            await _c?.pause();
+          }
           if (mounted) setState(() {});
         }
       }
@@ -607,7 +713,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       _savePos();
-      if (!_pip && !_bgOn && state == AppLifecycleState.paused) _c?.pause();
+      if (!_pip && state == AppLifecycleState.paused) {
+        if (_bgOn) {
+          _toBackground();
+        } else {
+          _c?.pause();
+        }
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _fromBackground();
     }
   }
 
@@ -621,6 +735,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _sleepT?.cancel();
     _chan.setMethodCallHandler(null);
     _chan.invokeMethod('bgStop').catchError((_) {});
+    _apSub?.cancel();
+    _ap?.dispose();
     _chan.invokeMethod('keepOn', false).catchError((_) {});
     _chan.invokeMethod('setBrightness', -1.0).catchError((_) {});
     _c?.removeListener(_onTick);

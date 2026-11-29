@@ -1007,7 +1007,9 @@ class BrowserController extends ChangeNotifier {
             height: existing.height,
             bandwidth: existing.bandwidth,
             size: existing.size,
-            label: existing.label);
+            label: existing.label)
+          ..mime = existing.mime
+          ..sizeAsked = existing.sizeAsked;
         changed = true;
       }
       if (changed) t.update(() {});
@@ -1018,9 +1020,31 @@ class BrowserController extends ChangeNotifier {
       return;
     }
     final audio = element == 'audio' || _audioExt.contains(ext);
-    t.media.add(MediaEntry(url, audio: audio, height: height, label: label));
+    final entry = MediaEntry(url, audio: audio, height: height, label: label);
+    t.media.add(entry);
+    _refine(t, entry);
     // pages that load many small pieces must not grow the list without end
     if (t.media.length > 80) t.media.removeRange(0, t.media.length - 80);
+    t.update(() {});
+  }
+
+  /// Asks the server what the file really is: a song hidden behind .mp4 or
+  /// an address without ending is moved to Audio, and the size is learned.
+  Future<void> _refine(BrowserTab t, MediaEntry e) async {
+    if (e.hls || e.sizeAsked) return;
+    e.sizeAsked = true;
+    try {
+      final h = await pageHeaders(t, e.url);
+      final p = await DownloadManager.instance.inspect(e.url, headers: h);
+      if (p.total > 0) e.size = p.total;
+      final ct = (p.contentType ?? '').toLowerCase().split(';').first.trim();
+      if (ct.startsWith('audio/')) {
+        e.audio = true;
+        e.mime = ct;
+      } else if (ct.startsWith('video/')) {
+        e.mime = ct;
+      }
+    } catch (_) {}
     t.update(() {});
   }
 

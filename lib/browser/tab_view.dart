@@ -367,11 +367,18 @@ class _WebHostState extends State<_WebHost> {
   document.querySelectorAll('video,audio').forEach(function(e){
     var k=e.tagName.toLowerCase();
     var s=e.currentSrc||e.src;
+    // a <video> that has sound but no picture is a song
+    if(k==='video'&&e.readyState>=1&&!e.videoWidth) k='audio';
     if(s) out.push({u:s,k:k,h:e.videoHeight||0});
     e.querySelectorAll('source').forEach(function(x){
       if(x.src) out.push({u:x.src,k:k,h:num(x.getAttribute('size')||x.getAttribute('res')||x.getAttribute('data-res')||x.getAttribute('label')||x.getAttribute('title'))});
     });
   });
+  try{
+    performance.getEntriesByType('resource').forEach(function(r){
+      if(r.initiatorType==='audio'||r.initiatorType==='video') out.push({u:r.name,k:r.initiatorType,h:0});
+    });
+  }catch(x){}
   return out;
 })()
 ''';
@@ -393,12 +400,26 @@ class _WebHostState extends State<_WebHost> {
       var v=e.target; if(!v||!v.tagName) return;
       var k=v.tagName.toLowerCase(); if(k!=='video'&&k!=='audio') return;
       var s=v.currentSrc||v.src; if(!s) return;
+      if(k==='video'&&v.readyState>=1&&!v.videoWidth) k='audio';
       window.flutter_inappwebview.callHandler('drom_media',{u:s,k:k,h:v.videoHeight||0});
     }catch(x){}
   }
   ['play','playing','loadedmetadata','loadeddata'].forEach(function(n){
     document.addEventListener(n,send,true);
   });
+  // players made in script (new Audio(...) or a media element that is never
+  // put in the page) do not send page events: catch them when they play
+  try{
+    var op=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=function(){
+      try{
+        var el=this;
+        send({target:el});
+        el.addEventListener('loadedmetadata',function(){send({target:el});},{once:true});
+      }catch(x){}
+      return op.apply(this,arguments);
+    };
+  }catch(x){}
   // players that fetch their stream by script (HLS / mp4 / audio): report the
   // address as soon as the request is made
   var re=/\\.(m3u8|mp4|webm|mkv|m4v|mov|flv|mp3|m4a|aac|ogg|opus|wav|flac)(\\?|#|\$)/i;
