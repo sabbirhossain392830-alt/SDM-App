@@ -9,6 +9,7 @@ import 'browser/download_prompt.dart';
 import 'download_manager.dart';
 import 'models.dart';
 import 'open_file.dart';
+import 'facebook_source.dart';
 import 'youtube_source.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -117,6 +118,8 @@ class LinkIntake with WidgetsBindingObserver {
     if (url == null) return;
     if (isYoutubeLink(url)) {
       await _offerYoutube(url);
+    } else if (isFacebookVideoLink(url)) {
+      await _offerFacebook(url);
     } else if (looksLikeFile(url)) {
       await _offer(url);
     } else {
@@ -179,6 +182,19 @@ class LinkIntake with WidgetsBindingObserver {
     _busy = true;
     try {
       await showYoutubeSheet(ctx, url);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// A Facebook video link: pick quality or audio only, then download.
+  Future<void> _offerFacebook(String url) async {
+    if (_busy) return;
+    final ctx = rootNavigatorKey.currentContext;
+    if (ctx == null) return;
+    _busy = true;
+    try {
+      await showFacebookSheet(ctx, url);
     } finally {
       _busy = false;
     }
