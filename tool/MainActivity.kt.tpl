@@ -339,6 +339,11 @@ class MainActivity : FlutterActivity() {
                         val i = Intent(ctx, PlaybackService::class.java)
                         i.putExtra("title", (m?.get("title") as? String) ?: "SDM")
                         i.putExtra("playing", (m?.get("playing") as? Boolean) ?: true)
+                        i.putExtra("pos", (m?.get("pos") as? Number)?.toLong() ?: 0L)
+                        i.putExtra("dur", (m?.get("dur") as? Number)?.toLong() ?: 0L)
+                        i.putExtra("speed", (m?.get("speed") as? Number)?.toFloat() ?: 1f)
+                        i.putExtra("hasPrev", (m?.get("hasPrev") as? Boolean) ?: false)
+                        i.putExtra("hasNext", (m?.get("hasNext") as? Boolean) ?: false)
                         androidx.core.content.ContextCompat.startForegroundService(ctx, i)
                         PlaybackService.onAction = { act ->
                             Handler(Looper.getMainLooper()).post {

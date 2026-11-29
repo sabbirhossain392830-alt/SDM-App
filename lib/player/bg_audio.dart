@@ -66,6 +66,13 @@ class BgAudio {
           await toggle();
         } else if (a == 'stop') {
           await stop();
+        } else if (a == 'next') {
+          await _skip(1);
+        } else if (a == 'prev') {
+          await _skip(-1);
+        } else if (a != null && a.startsWith('seek:')) {
+          await _ap?.seek(Duration(milliseconds: int.tryParse(a.substring(5)) ?? 0));
+          _publish();
         }
       } else if (a != null) {
         fg?.call(a);
@@ -114,9 +121,36 @@ class BgAudio {
     if (_list.isEmpty) return;
     final playing = _ap?.playing ?? false;
     info.value = BgInfo(_list[_i], _title(_list[_i]), playing);
-    _chan
-        .invokeMethod('bgStart', {'title': _title(_list[_i]), 'playing': playing})
-        .catchError((_) {});
+    _chan.invokeMethod('bgStart', {
+      'title': _title(_list[_i]),
+      'playing': playing,
+      'pos': (_ap?.position ?? Duration.zero).inMilliseconds,
+      'dur': (_ap?.duration ?? Duration.zero).inMilliseconds,
+      'speed': _ap?.speed ?? 1.0,
+      'hasPrev': _i > 0,
+      'hasNext': _i + 1 < _list.length,
+    }).catchError((_) {});
+  }
+
+  /// Notification Previous / Next. Previous after 3 seconds starts the song again.
+  Future<void> _skip(int d) async {
+    final ap = _ap;
+    if (ap == null) return;
+    if (d < 0 && (ap.position > const Duration(seconds: 3) || _i == 0)) {
+      await ap.seek(Duration.zero);
+      _publish();
+      return;
+    }
+    final n = _i + d;
+    if (n < 0 || n >= _list.length) return;
+    _i = n;
+    try {
+      await ap.setFilePath(_list[n]);
+      await ap.seek(Duration.zero);
+      unawaited(ap.play());
+      _lastPlaying = true;
+    } catch (_) {}
+    _publish();
   }
 
   Future<void> toggle() async {
