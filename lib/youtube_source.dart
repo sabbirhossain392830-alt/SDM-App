@@ -1,3 +1,5 @@
+import 'dart:io' as io;
+
 import 'package:flutter/material.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
@@ -23,6 +25,7 @@ class _Choice {
   final String ext; // file extension without the dot
   final String mime;
   final int rank; // bigger = better (used for sorting)
+  final Map<String, String>? headers; // what the test showed YouTube accepts
   const _Choice({
     required this.kind,
     required this.label,
@@ -31,7 +34,21 @@ class _Choice {
     required this.ext,
     required this.mime,
     required this.rank,
+    this.headers,
   });
+}
+
+/// How a separate audio / picture stream can be downloaded (found by testing).
+class _Access {
+  final Map<String, String> headers;
+  const _Access(this.headers);
+}
+
+class _Fetched {
+  final StreamManifest manifest;
+  final _Access? access; // null = no way worked (or nothing to test)
+  final String diag; // short test report, shown only when nothing worked
+  const _Fetched(this.manifest, this.access, this.diag);
 }
 
 class _Loaded {
@@ -42,6 +59,7 @@ class _Loaded {
   final List<_Choice> muxed; // video + sound in one file
   final List<_Choice> audio; // sound only
   final List<_Choice> videoOnly; // picture only (no sound), higher quality
+  final String diag;
   const _Loaded({
     required this.title,
     required this.author,
@@ -50,6 +68,7 @@ class _Loaded {
     required this.muxed,
     required this.audio,
     required this.videoOnly,
+    this.diag = '',
   });
 
   bool get isEmpty => muxed.isEmpty && audio.isEmpty && videoOnly.isEmpty;
@@ -106,34 +125,105 @@ String _fmtDuration(Duration? d) {
 /// Gets the list of streams. YouTube blocks some request types at times, so
 /// if the normal way fails or comes back empty, other "clients" are tried one
 /// by one before giving up.
-Future<StreamManifest> _manifest(YoutubeExplode yt, VideoId id) async {
-  final attempts = <List<YoutubeApiClient>?>[
-    null, // the package's own default choice
-    [YoutubeApiClient.androidVr],
-    [YoutubeApiClient.tv],
-    [YoutubeApiClient.safari],
-    [YoutubeApiClient.android],
-    [YoutubeApiClient.ios],
+///
+/// For the separate audio / picture streams the app also TESTS a link (a tiny
+/// request) with a few ways of asking, and keeps the way YouTube accepts. A
+/// client whose links are all refused is skipped.
+Future<_Fetched> _fetch(YoutubeExplode yt, VideoId id) async {
+  final attempts = <(String, List<YoutubeApiClient>?)>[
+    ('auto', null), // the package's own default choice
+    ('androidVr', [YoutubeApiClient.androidVr]),
+    ('tv', [YoutubeApiClient.tv]),
+    ('safari', [YoutubeApiClient.safari]),
+    ('android', [YoutubeApiClient.android]),
+    ('ios', [YoutubeApiClient.ios]),
   ];
   Object? lastError;
-  for (final clients in attempts) {
+  _Fetched? fallback; // streams exist but no tested way worked
+  final report = StringBuffer();
+  for (final a in attempts) {
     try {
+      final clients = a.$2;
       final m = clients == null
           ? await yt.videos.streams.getManifest(id)
           : await yt.videos.streams.getManifest(id, ytClients: clients);
-      if (m.streams.isNotEmpty) return m;
+      if (m.streams.isEmpty) continue;
+
+      // a separate stream to test with (the muxed ones already work)
+      final audio = m.audioOnly.toList();
+      final pics = m.videoOnly.toList();
+      final Uri? testUrl = audio.isNotEmpty
+          ? audio.first.url
+          : (pics.isNotEmpty ? pics.first.url : null);
+      if (testUrl == null) return _Fetched(m, null, '');
+
+      final r = await _findAccess(testUrl);
+      report.write('${a.$1}: ${r.$2}  ');
+      if (r.$1 != null) return _Fetched(m, r.$1, '');
+      fallback ??= _Fetched(m, null, '');
     } catch (e) {
       lastError = e;
+      report.write('${a.$1}: error  ');
     }
   }
+  if (fallback != null) {
+    return _Fetched(fallback.manifest, null, report.toString().trim());
+  }
   throw lastError ?? StateError('No streams were returned for this video.');
+}
+
+const _genericUa = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+
+/// Sends a tiny test request and gives back the HTTP status (-1 = failed).
+Future<int> _probe(Uri url, Map<String, String> headers, bool byParam) async {
+  final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final u = byParam
+        ? url.replace(queryParameters: {...url.queryParameters, 'range': '0-1'})
+        : url;
+    final req = await c.getUrl(u).timeout(const Duration(seconds: 10));
+    headers.forEach(req.headers.set);
+    if (!byParam) req.headers.set('Range', 'bytes=0-1');
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    await res.drain<void>().timeout(const Duration(seconds: 10));
+    return res.statusCode;
+  } catch (_) {
+    return -1;
+  } finally {
+    c.close(force: true);
+  }
+}
+
+/// Tries 4 ways of asking (matching UA / generic UA, each with a Range header
+/// or a range in the link). Gives the first that works, and a short report.
+Future<(_Access?, String)> _findAccess(Uri url) async {
+  final matching = _headersFor(url);
+  final combos = <(Map<String, String>, bool)>[
+    if (matching != null) (matching, false),
+    ({'User-Agent': _genericUa}, false),
+    if (matching != null) (matching, true),
+    ({'User-Agent': _genericUa}, true),
+  ];
+  final codes =
+      await Future.wait([for (final c in combos) _probe(url, c.$1, c.$2)]);
+  for (var i = 0; i < combos.length; i++) {
+    if (codes[i] == 200 || codes[i] == 206) {
+      final h = Map<String, String>.of(combos[i].$1);
+      if (combos[i].$2) h[kRangeParamKey] = '1';
+      return (_Access(h), codes.join('/'));
+    }
+  }
+  return (null, codes.join('/'));
 }
 
 Future<_Loaded> _load(String link) async {
   final yt = YoutubeExplode();
   try {
     final video = await yt.videos.get(link);
-    final manifest = await _manifest(yt, video.id);
+    final fetched = await _fetch(yt, video.id);
+    final manifest = fetched.manifest;
+    final access = fetched.access;
 
     // 1) Video WITH sound (one file, works everywhere).
     final muxedAll = manifest.muxed.toList()
@@ -179,6 +269,7 @@ Future<_Loaded> _load(String link) async {
         ext: ext,
         mime: 'audio/$c',
         rank: kb,
+        headers: access?.headers,
       ));
     }
 
@@ -205,6 +296,7 @@ Future<_Loaded> _load(String link) async {
         ext: ext,
         mime: 'video/$ext',
         rank: _height(s),
+        headers: access?.headers,
       ));
     }
 
@@ -221,6 +313,7 @@ Future<_Loaded> _load(String link) async {
       muxed: muxed,
       audio: audio,
       videoOnly: videoOnly,
+      diag: fetched.diag,
     );
   } finally {
     yt.close();
@@ -305,7 +398,7 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
         c.url.toString(),
         // only for the separate audio / picture streams; the one-file video
         // with sound already works and stays exactly as it was
-        headers: c.kind == _Kind.muxed ? null : _headersFor(c.url),
+        headers: c.kind == _Kind.muxed ? null : (c.headers ?? _headersFor(c.url)),
         suggestedName: '${_cleanTitle(data.title)}$suffix.${c.ext}',
         // The stream link comes from the player API, so SDM does not probe
         // it again. YouTube serves the separate audio and picture streams in
@@ -439,6 +532,15 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
                 if (d.videoOnly.isNotEmpty)
                   _section('Higher quality - picture only, no sound'),
                 for (final c in d.videoOnly) _tile(d, c),
+                if (d.diag.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Text(
+                      'Audio / HD streams may be refused by YouTube '
+                      'right now. Test: ${d.diag}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
               ],
             );
           },

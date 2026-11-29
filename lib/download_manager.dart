@@ -22,6 +22,11 @@ const String _ua =
     'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) '
     'Chrome/120.0 Mobile Safari/537.36';
 
+/// Internal marker (never sent to a server): when it is in an item's headers,
+/// the pieces are asked for with a `range=from-to` part in the link instead of
+/// a Range header. Some YouTube streams only accept that form.
+const String kRangeParamKey = 'x-sdm-range-param';
+
 /// Result of inspecting a URL before downloading it.
 /// YouTube page links are not plain files. They are handled by
 /// youtube_source.dart (it picks a stream and then calls addUrl with the
@@ -1024,16 +1029,29 @@ class DownloadManager extends ChangeNotifier {
     final from = start + already;
     if (from > end) return; // this segment is already complete
 
+    final byParam = item.headers.containsKey(kRangeParamKey);
+    var reqUrl = item.url;
+    final reqHeaders = Map<String, String>.of(item.headers)
+      ..remove(kRangeParamKey);
+    if (byParam) {
+      final u = Uri.parse(item.url);
+      reqUrl = u
+          .replace(queryParameters: {...u.queryParameters, 'range': '$from-$end'})
+          .toString();
+    } else {
+      reqHeaders['Range'] = 'bytes=$from-$end';
+    }
     final resp = await _dio.get<ResponseBody>(
-      item.url,
+      reqUrl,
       options: Options(
         responseType: ResponseType.stream,
-        headers: {...item.headers, 'Range': 'bytes=$from-$end'},
+        headers: reqHeaders,
         receiveTimeout: const Duration(seconds: 60),
       ),
       cancelToken: run.token,
     );
-    if (resp.statusCode != 206) {
+    if (byParam ? resp.statusCode != 200 && resp.statusCode != 206
+        : resp.statusCode != 206) {
       throw 'Server did not honour Range request (${resp.statusCode})';
     }
     if (_isHtmlType(resp.headers.value('content-type')) &&
