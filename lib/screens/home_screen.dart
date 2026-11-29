@@ -615,56 +615,10 @@ class _HomeScreenState extends State<HomeScreen> {
               onSubmit: (t) => _openInBrowser(t),
               onSite: (u) => _openInBrowser(u),
             ),
-            _infoCard(),
           ],
         ),
       ),
     ]);
-  }
-
-  /// Picture card under the shortcuts: tells in one line what the app does.
-  Widget _infoCard() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: SizedBox(
-          height: 170,
-          child: Stack(fit: StackFit.expand, children: [
-            Image.asset('assets/home_bg.jpg', fit: BoxFit.cover),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.05),
-                    Colors.black.withValues(alpha: 0.72),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  T('Download from any site',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800)),
-                  SizedBox(height: 4),
-                  T('Open a site, play the video, tap the download icon.',
-                      style: TextStyle(color: Colors.white70, fontSize: 12.5)),
-                ],
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
   }
 
   Widget _summary() {

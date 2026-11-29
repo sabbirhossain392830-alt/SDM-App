@@ -315,6 +315,23 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(true)
                     }
+                    "bgStart" -> {
+                        val m = call.arguments as? Map<*, *>
+                        val i = Intent(ctx, PlaybackService::class.java)
+                        i.putExtra("title", (m?.get("title") as? String) ?: "SDM")
+                        i.putExtra("playing", (m?.get("playing") as? Boolean) ?: true)
+                        androidx.core.content.ContextCompat.startForegroundService(ctx, i)
+                        PlaybackService.onAction = { act ->
+                            Handler(Looper.getMainLooper()).post {
+                                playerChannel?.invokeMethod("bgAction", act)
+                            }
+                        }
+                        result.success(true)
+                    }
+                    "bgStop" -> {
+                        ctx.stopService(Intent(ctx, PlaybackService::class.java))
+                        result.success(true)
+                    }
                     "pip" -> {
                         if (a != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             a.enterPictureInPictureMode(

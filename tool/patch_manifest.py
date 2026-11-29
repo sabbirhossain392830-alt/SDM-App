@@ -22,6 +22,7 @@ PERMS = [
     # background downloads
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "android.permission.WAKE_LOCK",
     "android.permission.VIBRATE",
     # installing an update that SDM downloaded itself
@@ -113,6 +114,14 @@ if "DownloadService" not in xml:
         sys.exit("AndroidManifest.xml has no </application> tag")
     xml = xml.replace("</application>", service + "    </application>", 1)
 
+# Keeps a video / song playing after SDM is left.
+if "PlaybackService" not in xml:
+    xml = xml.replace("</application>",
+        f'    <service android:name="{pkg}.PlaybackService"\n'
+        '        android:exported="false"\n'
+        '        android:foregroundServiceType="mediaPlayback"/>\n'
+        "    </application>", 1)
+
 # Our own FileProvider so downloaded files / the update APK can be handed to
 # the video player, installer, etc. from any storage path.
 if "SdmFileProvider" not in xml:
@@ -141,6 +150,7 @@ target_dir = os.path.dirname(target)
 for tpl, out in (
     ("tool/MainActivity.kt.tpl", "MainActivity.kt"),
     ("tool/DownloadService.kt.tpl", "DownloadService.kt"),
+    ("tool/PlaybackService.kt.tpl", "PlaybackService.kt"),
 ):
     with open(tpl, encoding="utf-8") as f:
         kt = f.read().replace("__PACKAGE__", pkg)
