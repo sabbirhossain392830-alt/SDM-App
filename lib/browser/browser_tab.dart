@@ -11,8 +11,9 @@ class ResourceEntry {
 /// A video or audio file / stream found on the page.
 class MediaEntry {
   final String url;
-  final bool audio;
+  bool audio;
   final bool hls;
+  String mime = ''; // Content-Type the server answered with
   int height; // 0 = unknown
   int bandwidth; // bits per second, 0 = unknown
   int size; // bytes, -1 = unknown
@@ -41,10 +42,29 @@ class MediaEntry {
     this.referer,
   });
 
+  String _urlExt() {
+    final last = Uri.tryParse(url)?.pathSegments.lastOrNull ?? '';
+    return last.contains('.') ? last.split('.').last.toLowerCase() : '';
+  }
+
   bool get downloadable => !encrypted && !live;
 
   String get ext {
     if (hls) return audio ? 'aac' : 'ts';
+    if (audio && mime.startsWith('audio/')) {
+      final urlExt = _urlExt();
+      const audioExts = {'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'flac', 'weba'};
+      if (!audioExts.contains(urlExt)) {
+        const m = {
+          'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a',
+          'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg',
+          'audio/opus': 'opus', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
+          'audio/flac': 'flac', 'audio/webm': 'weba',
+        };
+        final r = m[mime];
+        if (r != null) return r;
+      }
+    }
     final last = Uri.tryParse(url)?.pathSegments.lastOrNull ?? '';
     final e = last.contains('.') ? last.split('.').last.toLowerCase() : '';
     if (e.isNotEmpty && e.length <= 5) return e;
