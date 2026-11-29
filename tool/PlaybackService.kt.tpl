@@ -23,7 +23,9 @@ import android.os.SystemClock
 class PlaybackService : Service() {
     companion object {
         const val CHANNEL = "sdm_playback"
+        const val CHANNEL2 = "sdm_playback_controls"
         const val NOTIF_ID = 7421
+        const val NOTIF_ID2 = 7422
 
         /** Buttons of the notification -> sent on to the player. */
         @Volatile
@@ -50,6 +52,9 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        try {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID2)
+        } catch (e: Exception) {}
         session?.release()
         session = null
         super.onDestroy()
@@ -81,7 +86,39 @@ class PlaybackService : Service() {
         } else {
             startForeground(NOTIF_ID, n)
         }
+        // Android 13+ moves a media notification into the quick-settings player
+        // and hides it from the notification list: show a plain one there too.
+        if (Build.VERSION.SDK_INT >= 33) postShade(title, playing)
         return START_NOT_STICKY
+    }
+
+    private fun postShade(title: String, playing: Boolean) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(CHANNEL2) == null) {
+                val ch = NotificationChannel(CHANNEL2, "Playback controls", NotificationManager.IMPORTANCE_LOW)
+                ch.setSound(null, null)
+                nm.createNotificationChannel(ch)
+            }
+            val open = packageManager.getLaunchIntentForPackage(packageName)
+            val openPi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val b = Notification.Builder(this, CHANNEL2)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(title)
+                .setContentText(if (playing) "SDM · playing" else "SDM · paused")
+                .setContentIntent(openPi)
+                .setOngoing(playing)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .addAction(android.R.drawable.ic_media_previous, "Previous", act("prev", 3))
+                .addAction(
+                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    if (playing) "Pause" else "Play", act("toggle", 1))
+                .addAction(android.R.drawable.ic_media_next, "Next", act("next", 4))
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", act("stop", 2))
+            nm.notify(NOTIF_ID2, b.build())
+        } catch (e: Exception) {}
     }
 
     private fun act(name: String, code: Int): PendingIntent {
