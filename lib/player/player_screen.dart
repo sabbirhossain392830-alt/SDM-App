@@ -90,6 +90,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _ui = true;
   bool _locked = false;
   bool _pip = false;
+  bool _bgPlay = false; // keep playing when the app is left
   bool _landscape = true;
   bool _ended = false;
 
@@ -123,6 +124,31 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _seeking = false;
   int _loadId = 0;
 
+  /// Songs always keep playing in the background; videos when it is switched on.
+  bool get _bgOn => _bgPlay || _isAudio;
+
+  void _bgSync() {
+    final c = _c;
+    if (!_bgOn || c == null || _list.isEmpty) {
+      _chan.invokeMethod('bgStop').catchError((_) {});
+      return;
+    }
+    var t = _name(_list[_i]);
+    final dot = t.lastIndexOf('.');
+    if (dot > 0) t = t.substring(0, dot);
+    _chan
+        .invokeMethod('bgStart', {'title': t, 'playing': c.value.isPlaying})
+        .catchError((_) {});
+  }
+
+  void _toggleBg() {
+    setState(() => _bgPlay = !_bgPlay);
+    _prefs?.setBool('bg_play', _bgPlay);
+    _showHud(Icons.headphones_rounded,
+        tr(_bgPlay ? 'Plays in background' : 'Background play off'));
+    _bgSync();
+  }
+
   bool get _isAudio => _audioExts.contains(_ext(_list.isEmpty ? widget.path : _list[_i]));
 
   @override
@@ -131,6 +157,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _chan.setMethodCallHandler((call) async {
+      if (call.method == 'bgAction' && mounted) {
+        if (call.arguments == 'toggle') {
+          _playPause();
+          _bgSync();
+        } else if (call.arguments == 'stop') {
+          _bgPlay = false;
+          await _c?.pause();
+          if (mounted) setState(() {});
+        }
+      }
       if (call.method == 'pip' && mounted) {
         setState(() {
           _pip = call.arguments == true;
@@ -143,6 +179,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _init() async {
     _prefs = await SharedPreferences.getInstance();
+    _bgPlay = _prefs?.getBool('bg_play') ?? false;
     _list = _siblings(widget.path);
     _i = _list.indexOf(widget.path);
     if (_i < 0) {
@@ -224,6 +261,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _applyOrientation();
     setState(() => _c = c);
     _kickHide();
+    _bgSync();
     loadSubtitles(path).then((s) {
       if (mounted && id == _loadId) {
         setState(() {
@@ -509,6 +547,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _kickHide();
     }
     setState(() {});
+    _bgSync();
   }
 
   Future<void> _setSpeed(double s) async {
@@ -568,7 +607,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       _savePos();
-      if (!_pip && state == AppLifecycleState.paused) _c?.pause();
+      if (!_pip && !_bgOn && state == AppLifecycleState.paused) _c?.pause();
     }
   }
 
@@ -581,6 +620,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _hudT?.cancel();
     _sleepT?.cancel();
     _chan.setMethodCallHandler(null);
+    _chan.invokeMethod('bgStop').catchError((_) {});
     _chan.invokeMethod('keepOn', false).catchError((_) {});
     _chan.invokeMethod('setBrightness', -1.0).catchError((_) {});
     _c?.removeListener(_onTick);
@@ -1124,6 +1164,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                     alignment: Alignment.centerRight,
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       if (!_isAudio) plain(Icons.aspect_ratio_rounded, _cycleFit, size: 26),
+                      if (!_isAudio)
+                        IconButton(
+                          tooltip: tr('Play in background'),
+                          iconSize: 26,
+                          color: _bgPlay
+                              ? const Color(0xFF6FA3FF)
+                              : Colors.white,
+                          icon: const Icon(Icons.headphones_rounded),
+                          onPressed: _toggleBg,
+                        ),
                       if (!_isAudio)
                         plain(Icons.picture_in_picture_alt_rounded, _enterPip,
                             size: 26),
