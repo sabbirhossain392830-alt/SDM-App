@@ -227,6 +227,30 @@ Future<_Loaded> _load(String link) async {
   }
 }
 
+/// YouTube checks that the "browser name" (User-Agent) of a download matches
+/// the player type that made the link; the link says which one in its `c=`
+/// part. Separate audio / picture streams are refused (403) otherwise.
+Map<String, String>? _headersFor(Uri url) {
+  final c = (url.queryParameters['c'] ?? '').toUpperCase();
+  String? ua;
+  if (c == 'IOS') {
+    ua = 'com.google.ios.youtube/20.10.4 '
+        '(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+  } else if (c == 'ANDROID_VR') {
+    ua = 'com.google.android.apps.youtube.vr.oculus/1.62.27 '
+        '(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+  } else if (c.startsWith('ANDROID')) {
+    ua = 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip';
+  } else if (c.startsWith('TVHTML5')) {
+    ua = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
+  } else if (c.startsWith('WEB') || c.startsWith('MWEB')) {
+    ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+        'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 '
+        'Safari/605.1.15';
+  }
+  return ua == null ? null : {'User-Agent': ua};
+}
+
 /// A short, readable reason for a failure.
 String _friendlyError(Object? e) {
   final t = (e ?? '').toString().toLowerCase();
@@ -279,6 +303,9 @@ class _YoutubeSheetState extends State<_YoutubeSheet> {
       final suffix = c.kind == _Kind.videoOnly ? ' (no sound)' : '';
       await DownloadManager.instance.addUrl(
         c.url.toString(),
+        // only for the separate audio / picture streams; the one-file video
+        // with sound already works and stays exactly as it was
+        headers: c.kind == _Kind.muxed ? null : _headersFor(c.url),
         suggestedName: '${_cleanTitle(data.title)}$suffix.${c.ext}',
         // The stream link comes from the player API, so SDM does not probe
         // it again. YouTube serves the separate audio and picture streams in
