@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../browser/browser_controller.dart';
 import '../browser/browser_screen.dart';
 import '../l10n.dart';
+import '../player/bg_audio.dart';
+import '../player/player_screen.dart' show playInSdm;
 import 'app_settings_screen.dart';
 import 'home_screen.dart';
 
@@ -68,7 +70,11 @@ class _MainShellState extends State<MainShell> {
                   const SizedBox.shrink(),
               ],
             ),
-            bottomNavigationBar: NavigationBarTheme(
+            bottomNavigationBar: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _miniPlayer(cs, dark),
+                NavigationBarTheme(
               data: NavigationBarThemeData(
                 height: 68,
                 indicatorColor: Colors.transparent,
@@ -96,7 +102,67 @@ class _MainShellState extends State<MainShell> {
                 ],
               ),
             ),
+              ],
+            ),
           ),
+        );
+      },
+    );
+  }
+
+  /// Small bar above the tabs while a song / video plays in the background.
+  Widget _miniPlayer(ColorScheme cs, bool dark) {
+    return ValueListenableBuilder<BgInfo?>(
+      valueListenable: BgAudio.instance.info,
+      builder: (context, b, _) {
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.bottomCenter,
+          child: b == null
+              ? const SizedBox(width: double.infinity)
+              : Material(
+                  color: dark ? const Color(0xFF1B2030) : cs.primaryContainer,
+                  child: InkWell(
+                    onTap: () => playInSdm(b.path),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                      child: Row(children: [
+                        Icon(Icons.headphones_rounded,
+                            color: dark
+                                ? const Color(0xFF6FA3FF)
+                                : cs.onPrimaryContainer),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(b.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              Text(tr('Playing in background'),
+                                  style: TextStyle(
+                                      fontSize: 11.5, color: cs.outline)),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(b.playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded),
+                          onPressed: () => BgAudio.instance.toggle(),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => BgAudio.instance.stop(),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
         );
       },
     );

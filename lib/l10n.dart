@@ -257,6 +257,8 @@ const Map<String, String> _bn = {
   'Browser': 'ব্রাউজার',
   'Add link': 'লিংক যোগ করুন',
   'Details': 'বিস্তারিত',
+  'Unlock first': 'আগে আনলক করুন',
+  'Playing in background': 'ব্যাকগ্রাউন্ডে চলছে',
   'Plays in background': 'ব্যাকগ্রাউন্ডে চলবে',
   'Background play off': 'ব্যাকগ্রাউন্ড প্লে বন্ধ',
   'Play in background': 'ব্যাকগ্রাউন্ডে চালান',
