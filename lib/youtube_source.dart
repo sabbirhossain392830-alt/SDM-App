@@ -156,8 +156,11 @@ Future<_Fetched> _fetch(YoutubeExplode yt, VideoId id) async {
           ? audio.first.url
           : (pics.isNotEmpty ? pics.first.url : null);
       if (testUrl == null) return _Fetched(m, null, '');
+      final testSize = audio.isNotEmpty
+          ? audio.first.size.totalBytes
+          : pics.first.size.totalBytes;
 
-      final r = await _findAccess(testUrl);
+      final r = await _findAccess(testUrl, testSize);
       report.write('${a.$1}: ${r.$2}  ');
       if (r.$1 != null) return _Fetched(m, r.$1, '');
       fallback ??= _Fetched(m, null, '');
@@ -175,18 +178,23 @@ Future<_Fetched> _fetch(YoutubeExplode yt, VideoId id) async {
 const _genericUa = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 
-/// Sends a tiny test request and gives back the HTTP status (-1 = failed).
-Future<int> _probe(Uri url, Map<String, String> headers, bool byParam) async {
+/// Asks for a small piece (up to 256 KB) starting at [from] and gives back the
+/// HTTP status (-1 = failed). The piece is read completely, because YouTube
+/// sometimes accepts the start of a file but refuses the rest.
+Future<int> _probe(
+    Uri url, Map<String, String> headers, bool byParam, int from) async {
   final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
+    final to = from + 262143;
     final u = byParam
-        ? url.replace(queryParameters: {...url.queryParameters, 'range': '0-1'})
+        ? url.replace(
+            queryParameters: {...url.queryParameters, 'range': '$from-$to'})
         : url;
     final req = await c.getUrl(u).timeout(const Duration(seconds: 10));
     headers.forEach(req.headers.set);
-    if (!byParam) req.headers.set('Range', 'bytes=0-1');
+    if (!byParam) req.headers.set('Range', 'bytes=$from-$to');
     final res = await req.close().timeout(const Duration(seconds: 10));
-    await res.drain<void>().timeout(const Duration(seconds: 10));
+    await res.drain<void>().timeout(const Duration(seconds: 15));
     return res.statusCode;
   } catch (_) {
     return -1;
@@ -196,8 +204,9 @@ Future<int> _probe(Uri url, Map<String, String> headers, bool byParam) async {
 }
 
 /// Tries 4 ways of asking (matching UA / generic UA, each with a Range header
-/// or a range in the link). Gives the first that works, and a short report.
-Future<(_Access?, String)> _findAccess(Uri url) async {
+/// or a range in the link). A way counts only if BOTH the start and the middle
+/// of the file can be read. Gives the first that works, and a short report.
+Future<(_Access?, String)> _findAccess(Uri url, int size) async {
   final matching = _headersFor(url);
   final combos = <(Map<String, String>, bool)>[
     if (matching != null) (matching, false),
@@ -205,16 +214,23 @@ Future<(_Access?, String)> _findAccess(Uri url) async {
     if (matching != null) (matching, true),
     ({'User-Agent': _genericUa}, true),
   ];
-  final codes =
-      await Future.wait([for (final c in combos) _probe(url, c.$1, c.$2)]);
+  final mid = size > 1000000 ? size ~/ 2 : (size > 4 ? size ~/ 2 : 0);
+  final starts = await Future.wait(
+      [for (final c in combos) _probe(url, c.$1, c.$2, 0)]);
+  final middles = await Future.wait(
+      [for (final c in combos) _probe(url, c.$1, c.$2, mid)]);
+  bool ok(int s) => s == 200 || s == 206;
+  final report = [
+    for (var i = 0; i < combos.length; i++) '${starts[i]}+${middles[i]}'
+  ].join('/');
   for (var i = 0; i < combos.length; i++) {
-    if (codes[i] == 200 || codes[i] == 206) {
+    if (ok(starts[i]) && ok(middles[i])) {
       final h = Map<String, String>.of(combos[i].$1);
       if (combos[i].$2) h[kRangeParamKey] = '1';
-      return (_Access(h), codes.join('/'));
+      return (_Access(h), report);
     }
   }
-  return (null, codes.join('/'));
+  return (null, report);
 }
 
 Future<_Loaded> _load(String link) async {
