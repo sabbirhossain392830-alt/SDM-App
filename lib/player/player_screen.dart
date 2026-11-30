@@ -94,6 +94,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _bgPlay = false; // keep playing when the app is left
   // When the app is left, the sound moves to a plain audio player (the video
   // surface is gone then) and comes back to the picture on return.
+  bool _audioOff = false; // sound of the video switched off
   bool _moreRow = false; // extra round buttons next to rotate
   bool _showRemain = false; // seek bar end shows time left
   bool _handoff = false; // the sound is with BgAudio right now
@@ -869,6 +870,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               if (_c == null && _err == null)
                 const Center(child: CircularProgressIndicator()),
               if (_err != null) _errorView(),
+              if (!_pip && _err == null) _zoomPill(),
               if (!_pip && _err == null) _hudView(),
               if (!_pip && _err == null) _controls(),
               if (!_pip && _err == null && _panel != null) _panelView(),
@@ -976,23 +978,95 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _ptrMove(PointerMoveEvent e, Size size) {
     if (!_ptrs.containsKey(e.pointer)) return;
     _ptrs[e.pointer] = e.position;
-    if (!_multi || _ptrs.length < 2) return;
+    if (!_multi || _ptrs.length < 2) {
+      // one finger on a zoomed picture moves the picture
+      if (!_multi && _ptrs.length == 1 && _zoom > 1.01) {
+        final mx = size.width * (_zoom - 1) / 2, my = size.height * (_zoom - 1) / 2;
+        final pan = _pan + e.delta;
+        setState(() => _pan = Offset(pan.dx.clamp(-mx, mx), pan.dy.clamp(-my, my)));
+      }
+      return;
+    }
     final p = _ptrs.values.toList();
     final dist = (p[0] - p[1]).distance;
     final focal = (p[0] + p[1]) / 2;
-    final z = (_pinchZoom * dist / _pinchDist).clamp(1.0, 5.0);
+    var z = (_pinchZoom * dist / _pinchDist).clamp(1.0, 6.0);
+    // the point under the fingers stays under the fingers
+    final c = Offset(size.width / 2, size.height / 2);
+    final p0 = (_pinchFocal - c - _pinchPan) / _pinchZoom;
+    var pan = focal - c - p0 * z;
     final mx = size.width * (z - 1) / 2, my = size.height * (z - 1) / 2;
-    final pan = _pinchPan + (focal - _pinchFocal);
+    pan = Offset(pan.dx.clamp(-mx, mx), pan.dy.clamp(-my, my));
     setState(() {
       _zoom = z;
-      _pan = Offset(pan.dx.clamp(-mx, mx), pan.dy.clamp(-my, my));
+      _pan = z <= 1.0 ? Offset.zero : pan;
     });
-    _showHud(Icons.zoom_in_rounded, '${z.toStringAsFixed(1)}x');
+    _showHud(Icons.zoom_in_rounded, '${(z * 100).round()}%');
   }
 
   void _ptrUp(PointerEvent e) {
     _ptrs.remove(e.pointer);
-    if (_ptrs.isEmpty) _multi = false;
+    if (_ptrs.isEmpty) {
+      _multi = false;
+      // nearly back to normal: snap to exactly 1x
+      if (_zoom > 1.0 && _zoom < 1.08) {
+        setState(() {
+          _zoom = 1;
+          _pan = Offset.zero;
+        });
+      }
+    }
+  }
+
+  void _resetZoom() {
+    setState(() {
+      _zoom = 1;
+      _pan = Offset.zero;
+    });
+    _showHud(Icons.zoom_out_rounded, '100%');
+  }
+
+  /// Small pill while the picture is zoomed: shows the zoom, tap = back to 100%.
+  Widget _zoomPill() {
+    if (_zoom <= 1.01 || _locked) return const SizedBox.shrink();
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: EdgeInsets.only(top: _ui ? 108 : 14),
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _resetZoom,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.zoom_in_rounded,
+                        color: Colors.white, size: 18),
+                    const SizedBox(width: 6),
+                    Text('${(_zoom * 100).round()}%',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.close_rounded,
+                        color: Colors.white70, size: 16),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _gestures(Size size) {
@@ -1036,18 +1110,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       },
       onLongPressEnd: (_) => _c?.setPlaybackSpeed(_speed),
       onVerticalDragStart: (d) {
-        if (_locked || _isAudio) return;
+        if (_locked || _isAudio || _zoom > 1.01) return;
         _dragFromLeft = d.localPosition.dx < size.width / 2;
       },
       onVerticalDragUpdate: (d) {
-        if (_locked || _isAudio || _multi) return;
+        if (_locked || _isAudio || _multi || _zoom > 1.01) return;
         _vertDrag(d, size);
       },
       onHorizontalDragStart: (_) {
-        if (!_locked) _horzStart();
+        if (!_locked && _zoom <= 1.01) _horzStart();
       },
       onHorizontalDragUpdate: (d) {
-        if (!_locked && !_multi) _horzUpdate(d, size);
+        if (!_locked && !_multi && _zoom <= 1.01) _horzUpdate(d, size);
       },
       onHorizontalDragEnd: (_) => _horzEnd(),
     );
@@ -1218,7 +1292,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                           fontSize: 16,
                           fontWeight: FontWeight.w500)),
                 ),
-                if (!_isAudio && _tracks.length > 1)
+                if (!_isAudio)
                   plain(Icons.music_note_rounded,
                       () => setState(() => _panel = _Panel.audio)),
                 if (!_isAudio)
@@ -1479,11 +1553,22 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (audio) ...[
         head(tr('Audio track')),
         if (_tracks.isEmpty)
-          radio(tr('Default audio track'), true, null)
+          radio(tr('Default audio track'), !_audioOff, () {
+            setState(() => _audioOff = false);
+            _c?.setVolume(1);
+          })
         else
           for (final e in _trackNames().asMap().entries)
-            radio(e.value, _tracks[e.key].isSelected == true,
-                () => _pickTrack(_tracks[e.key])),
+            radio(e.value, !_audioOff && _tracks[e.key].isSelected == true,
+                () {
+              setState(() => _audioOff = false);
+              _c?.setVolume(1);
+              _pickTrack(_tracks[e.key]);
+            }),
+        radio(tr('Disable'), _audioOff, () {
+          setState(() => _audioOff = true);
+          _c?.setVolume(0);
+        }),
         const Divider(color: Colors.white12),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
