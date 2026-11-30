@@ -17,6 +17,9 @@ class TabsDrawer extends StatefulWidget {
 
 class _TabsDrawerState extends State<TabsDrawer> {
   bool _searching = false;
+  late final ScrollController _sc = ScrollController(
+      initialScrollOffset:
+          ((widget.browser.active - 2) * 78.0).clamp(0.0, 100000.0));
   String _query = '';
 
   BrowserController get b => widget.browser;
@@ -50,7 +53,7 @@ class _TabsDrawerState extends State<TabsDrawer> {
                       ? Center(
                           child: T('No matching tabs',
                               style: TextStyle(color: cs.outline)))
-                      : PullRefresh(child: ListView.builder(physics: kPullPhysics, 
+                      : PullRefresh(child: ListView.builder(controller: _sc, physics: kPullPhysics, 
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
                           itemCount: indices.length,
@@ -116,6 +119,16 @@ class _TabsDrawerState extends State<TabsDrawer> {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
         ),
         IconButton(
+          tooltip: tr('Previous tab'),
+          icon: const Icon(Icons.undo_rounded),
+          onPressed: b.hasPreviousTab
+              ? () {
+                  b.previousTab();
+                  widget.onClose();
+                }
+              : null,
+        ),
+        IconButton(
           tooltip: tr('New Incognito Tab'),
           icon: const Icon(Icons.visibility_off_outlined),
           onPressed: () {
@@ -127,6 +140,30 @@ class _TabsDrawerState extends State<TabsDrawer> {
           tooltip: tr('Search tabs'),
           icon: const Icon(Icons.search_rounded),
           onPressed: () => setState(() => _searching = true),
+        ),
+        PopupMenuButton<String>(
+          onSelected: (v) {
+            switch (v) {
+              case 'others':
+                b.closeOtherTabs();
+              case 'all':
+                b.closeAllTabs();
+              case 'reopen':
+                b.reopenClosedTab();
+                widget.onClose();
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+                value: 'reopen',
+                enabled: b.closedUrls.isNotEmpty,
+                child: Text(tr('Reopen closed tab'))),
+            PopupMenuItem(
+                value: 'others',
+                enabled: b.tabs.length > 1,
+                child: Text(tr('Close other tabs'))),
+            PopupMenuItem(value: 'all', child: Text(tr('Close all tabs'))),
+          ],
         ),
       ]),
     );

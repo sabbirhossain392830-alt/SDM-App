@@ -131,6 +131,29 @@ class MainActivity : FlutterActivity() {
     // Plugins and channels are registered once in createEngine().
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {}
 
+    private fun saveShot(ctx: Context, bmp: Bitmap): Boolean {
+        val name = "SDM_" + System.currentTimeMillis() + ".jpg"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val v = android.content.ContentValues()
+            v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SDM")
+            val uri = ctx.contentResolver.insert(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: return false
+            ctx.contentResolver.openOutputStream(uri)?.use {
+                bmp.compress(Bitmap.CompressFormat.JPEG, 95, it)
+            }
+            return true
+        }
+        val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_PICTURES), "SDM")
+        dir.mkdirs()
+        val f = java.io.File(dir, name)
+        java.io.FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), null, null)
+        return true
+    }
+
     private fun createEngine() {
         val ctx = applicationContext
         val engine = FlutterEngine(ctx)
@@ -351,6 +374,21 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                         result.success(true)
+                    }
+                    "frame" -> {
+                        val path = call.argument<String>("path")
+                        val ms = (call.argument<Number>("ms") ?: 0).toLong()
+                        Thread {
+                            var ok = false
+                            try {
+                                val r = MediaMetadataRetriever()
+                                r.setDataSource(path)
+                                val bmp = r.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
+                                r.release()
+                                if (bmp != null) ok = saveShot(ctx, bmp)
+                            } catch (e: Exception) {}
+                            Handler(Looper.getMainLooper()).post { result.success(ok) }
+                        }.start()
                     }
                     "bgStop" -> {
                         ctx.stopService(Intent(ctx, PlaybackService::class.java))

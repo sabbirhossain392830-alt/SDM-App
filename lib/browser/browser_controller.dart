@@ -168,210 +168,27 @@ class BrowserController extends ChangeNotifier {
 
   BrowserTab get current {
     // there is always one tab, even if saved tabs could not be read
+    final wasActive = i == active;
+    _recent.remove(t.id);
+    for (final x in tabs) {
+      if (x.openerId == t.id) x.openerId = t.openerId;
+    }
     if (tabs.isEmpty) {
       tabs.add(BrowserTab(id: _nextId()));
       active = 0;
-    }
-    return tabs[active.clamp(0, tabs.length - 1)];
-  }
-
-  // ---------------------------------------------------------------- init
-
-  /// Pull-to-refresh on the browser start page: re-reads shortcuts and redraws.
-  Future<void> refreshHome() async {
-    final p = _prefs;
-    if (p != null) {
-      shortcuts = p.containsKey('b_shortcuts')
-          ? _withoutRetired(_readList(p, 'b_shortcuts', Shortcut.fromJson))
-          : [..._defaultShortcuts];
-    }
-    await Future.delayed(const Duration(milliseconds: 400));
-    notifyListeners();
-  }
-
-  Future<void> init() async {
-    final p = _prefs = await SharedPreferences.getInstance();
-    blockAds = p.getBool('b_blockAds') ?? false;
-    // capturing is on by default now (key renamed so old 'off' is not kept)
-    captureMedia = p.getBool('b_capture2') ?? true;
-    bubbleX = p.getDouble('b_bx') ?? 1.0;
-    bubbleY = p.getDouble('b_by') ?? 0.72;
-    desktopMode = p.getBool('b_desktop') ?? false;
-    darkPages = p.getBool('b_darkPages') ?? false;
-    dataSaver = p.getBool('b_dataSaver') ?? false;
-    httpsUpgrade = p.getBool('b_httpsUp') ?? true;
-    themeMode = ThemeMode.values.firstWhere(
-      (m) => m.name == p.getString('b_theme'),
-      orElse: () => ThemeMode.system,
-    );
-
-    shortcuts = _withoutRetired(_readList(p, 'b_shortcuts', Shortcut.fromJson));
-    if (!p.containsKey('b_shortcuts')) shortcuts = [..._defaultShortcuts];
-    bookmarks = _readList(p, 'b_bookmarks', Shortcut.fromJson);
-    history = _readList(p, 'b_history', HistoryEntry.fromJson);
-    try {
-      final raw = p.getString('b_icons');
-      if (raw != null) {
-        (jsonDecode(raw) as Map<String, dynamic>).forEach((k, v) {
-          _icons[k] = base64Decode(v as String);
-        });
+    } else if (wasActive) {
+      // back to the page this one was opened from, else the tab used before
+      int? target;
+      final o = t.openerId;
+      if (o != null) {
+        final k = tabs.indexWhere((x) => x.id == o);
+        if (k >= 0) target = k;
       }
-    } catch (_) {}
-
-    // restore tabs
-    try {
-      final raw = p.getString('b_tabs');
-      if (raw != null) {
-        for (final e in jsonDecode(raw) as List) {
-          final m = e as Map<String, dynamic>;
-          final url = (m['url'] as String?) ?? '';
-          tabs.add(BrowserTab(
-            id: _nextId(),
-            url: url.isEmpty ? null : url,
-            title: (m['title'] as String?) ?? '',
-            showHome: (m['showHome'] as bool?) ?? url.isEmpty,
-          ));
-        }
-        if (tabs.isNotEmpty) {
-          active = (p.getInt('b_active') ?? 0).clamp(0, tabs.length - 1);
-        }
-      }
-    } catch (_) {
-      tabs.clear();
-    }
-    if (tabs.isEmpty) {
-      tabs.add(BrowserTab(id: _nextId()));
-      active = 0;
-    }
-  }
-
-  List<T> _readList<T>(SharedPreferences p, String key,
-      T Function(Map<String, dynamic>) f) {
-    try {
-      final raw = p.getString(key);
-      if (raw == null) return [];
-      return (jsonDecode(raw) as List)
-          .map((e) => f(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  String _nextId() => '${DateTime.now().microsecondsSinceEpoch}_${_idSeed++}';
-
-  // --------------------------------------------------------- persistence
-
-  Future<void> save() async {
-    final p = _prefs;
-    if (p == null) return;
-    await p.setBool('b_blockAds', blockAds);
-    await p.setBool('b_capture2', captureMedia);
-    await p.setBool('b_desktop', desktopMode);
-    await p.setBool('b_darkPages', darkPages);
-    await p.setBool('b_dataSaver', dataSaver);
-    await p.setBool('b_httpsUp', httpsUpgrade);
-    await p.setString('b_theme', themeMode.name);
-    await p.setString(
-        'b_shortcuts', jsonEncode(shortcuts.map((e) => e.toJson()).toList()));
-    await p.setString(
-        'b_bookmarks', jsonEncode(bookmarks.map((e) => e.toJson()).toList()));
-    await _saveHistory();
-    await _saveIcons();
-    await saveTabs();
-  }
-
-  Future<void> _saveHistory() async => _prefs?.setString('b_history',
-      jsonEncode(history.take(500).map((e) => e.toJson()).toList()));
-
-  Future<void> _saveIcons() async => _prefs?.setString('b_icons',
-      jsonEncode(_icons.map((k, v) => MapEntry(k, base64Encode(v)))));
-
-  // A page load touches history and the site icon: write each of them once,
-  // a moment later, instead of re-saving everything on every page.
-  Timer? _historyTimer;
-  Timer? _iconsTimer;
-
-  void _saveHistoryLater() {
-    _historyTimer?.cancel();
-    _historyTimer = Timer(const Duration(seconds: 2), _saveHistory);
-  }
-
-  void _saveIconsLater() {
-    _iconsTimer?.cancel();
-    _iconsTimer = Timer(const Duration(seconds: 3), _saveIcons);
-  }
-
-  Future<void> saveTabs() async {
-    final p = _prefs;
-    if (p == null) return;
-    await p.setString('b_tabs', jsonEncode(
-        tabs.where((t) => !t.incognito).map((t) => t.toJson()).toList()));
-    await p.setInt('b_active', active.clamp(0, tabs.length - 1));
-  }
-
-  // ---------------------------------------------------------------- tabs
-
-  /// True while the browser screen is on the navigation stack.
-  bool screenOpen = false;
-
-  /// Whether the browser is the screen shown in the main window (the bottom
-  /// bar of the main window stays visible either way).
-  final ValueNotifier<bool> visible = ValueNotifier(false);
-
-  /// Pauses every video / song on the page (and in same-site frames).
-  static const pauseMediaJs = r'''
-(function(){
-  function stop(d){
-    try{ d.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(x){}}); }catch(x){}
-    try{ d.querySelectorAll('iframe').forEach(function(f){ try{ if(f.contentDocument) stop(f.contentDocument); }catch(x){} }); }catch(x){}
-  }
-  stop(document);
-})();
-''';
-
-  void openScreen() => visible.value = true;
-  void closeScreen() => visible.value = false;
-
-  BrowserTab newTab(
-      {String? url, int? windowId, bool activate = true, bool incognito = false}) {
-    final t = BrowserTab(
-      id: _nextId(),
-      url: url,
-      windowId: windowId,
-      incognito: incognito,
-      showHome: url == null && windowId == null,
-    );
-    if (url != null) t.wantsWebView = true;
-    t.activated = true; // opened on purpose: load it now
-    tabs.add(t);
-    if (activate) active = tabs.length - 1;
-    saveTabs();
-    notifyListeners();
-    return t;
-  }
-
-  void switchTo(int i) {
-    if (i < 0 || i >= tabs.length || i == active) return;
-    active = i;
-    saveTabs();
-    notifyListeners();
-  }
-
-  void closeTab(int i) {
-    if (i < 0 || i >= tabs.length) return;
-    final t = tabs.removeAt(i);
-    if (!t.incognito && !t.showHome && t.url.startsWith('http')) {
-      closedUrls.add(t.url);
-      if (closedUrls.length > 10) closedUrls.removeAt(0);
-    }
-    if (tabs.isEmpty) {
-      tabs.add(BrowserTab(id: _nextId()));
-      active = 0;
+      active = -1;
+      target ??= _recentIndex();
+      active = target ?? (i >= tabs.length ? tabs.length - 1 : i);
     } else if (i < active) {
       active -= 1;
-    } else if (active >= tabs.length) {
-      active = tabs.length - 1;
     }
     if (t.incognito && !tabs.any((x) => x.incognito)) _forgetIncognito();
     // dispose after the frame so the WebView widget can be removed first
