@@ -371,6 +371,14 @@ class MainActivity : FlutterActivity() {
             }
         }
         playerChannel = player
+        // headphones pulled out / bluetooth lost: tell the player to pause
+        try {
+            ctx.registerReceiver(object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) {
+                    playerChannel?.invokeMethod("noisy", null)
+                }
+            }, IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        } catch (e: Exception) {}
 
         // Download notifications + foreground service.
         val notify = MethodChannel(messenger, "drom/notify")
