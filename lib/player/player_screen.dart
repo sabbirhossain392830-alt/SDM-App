@@ -112,6 +112,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _muted = false;
   double _speed = 1;
   BoxFit _fit = BoxFit.contain;
+  int _aspect = 0; // 0 fit, 1 16:9, 2 4:3, 3 zoom, 4 stretch, 5 original size
+  Duration? _abA, _abB; // A-B repeat
   List<SubCue> _cues = const [];
   bool _subsOn = true;
   double _subSize = 17;
@@ -306,6 +308,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _c = null;
       _err = null;
       _ended = false;
+      _abA = null;
+      _abB = null;
       _zoom = 1;
       _pan = Offset.zero;
       _cues = const [];
@@ -546,6 +550,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() => _err = v.errorDescription ?? 'error');
       return;
     }
+    if (_abA != null && _abB != null && v.position >= _abB!) {
+      c.seekTo(_abA!);
+    }
     final done = v.duration > Duration.zero &&
         v.position >= v.duration - const Duration(milliseconds: 300) &&
         !v.isPlaying;
@@ -644,15 +651,50 @@ class _PlayerScreenState extends State<PlayerScreen>
     setState(() {
       _zoom = 1;
       _pan = Offset.zero;
-      if (_fit == BoxFit.contain) {
-        _fit = BoxFit.cover;
-        _showHud(Icons.zoom_out_map_rounded, tr('Zoom'));
-      } else if (_fit == BoxFit.cover) {
-        _fit = BoxFit.fill;
-        _showHud(Icons.aspect_ratio_rounded, tr('Stretch'));
+      _aspect = (_aspect + 1) % 6;
+      switch (_aspect) {
+        case 0:
+          _fit = BoxFit.contain;
+          _showHud(Icons.fit_screen_rounded, tr('Fit'));
+        case 1:
+          _fit = BoxFit.contain;
+          _showHud(Icons.crop_16_9_rounded, '16:9');
+        case 2:
+          _fit = BoxFit.contain;
+          _showHud(Icons.crop_5_4_rounded, '4:3');
+        case 3:
+          _fit = BoxFit.cover;
+          _showHud(Icons.zoom_out_map_rounded, tr('Zoom'));
+        case 4:
+          _fit = BoxFit.fill;
+          _showHud(Icons.aspect_ratio_rounded, tr('Stretch'));
+        default:
+          _fit = BoxFit.scaleDown;
+          _showHud(Icons.photo_size_select_actual_rounded, '100%');
+      }
+    });
+  }
+
+  void _abRepeat() {
+    final c = _c;
+    if (c == null) return;
+    setState(() {
+      if (_abA == null) {
+        _abA = c.value.position;
+        _showHud(Icons.repeat_rounded, 'A  ${_fmt(_abA!)}');
+      } else if (_abB == null) {
+        if (c.value.position <= _abA!) {
+          _abA = c.value.position;
+          _showHud(Icons.repeat_rounded, 'A  ${_fmt(_abA!)}');
+        } else {
+          _abB = c.value.position;
+          _showHud(Icons.repeat_rounded,
+              'A–B  ${_fmt(_abA!)} – ${_fmt(_abB!)}');
+        }
       } else {
-        _fit = BoxFit.contain;
-        _showHud(Icons.fit_screen_rounded, tr('Fit'));
+        _abA = null;
+        _abB = null;
+        _showHud(Icons.repeat_rounded, tr('A-B repeat off'));
       }
     });
   }
@@ -853,8 +895,16 @@ class _PlayerScreenState extends State<PlayerScreen>
             child: FittedBox(
               fit: _fit,
               child: SizedBox(
-                  width: v.width <= 0 ? size.width : v.width,
-                  height: v.height <= 0 ? size.height : v.height,
+                  width: _aspect == 1
+                      ? 16000
+                      : _aspect == 2
+                          ? 4000
+                          : (v.width <= 0 ? size.width : v.width),
+                  height: _aspect == 1
+                      ? 9000
+                      : _aspect == 2
+                          ? 3000
+                          : (v.height <= 0 ? size.height : v.height),
                   child: VideoPlayer(c)),
             ),
           ),
@@ -1154,6 +1204,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                         _showInfo();
                       case 'sleep':
                         _pickSleep();
+                      case 'ab':
+                        _abRepeat();
                       case 'repeat':
                         setState(() => _repeat = (_repeat + 1) % 3);
                         _showHud(Icons.repeat_rounded,
@@ -1176,6 +1228,13 @@ class _PlayerScreenState extends State<PlayerScreen>
                         child: Text(_sleepAt == null
                             ? tr('Sleep timer')
                             : '${tr('Sleep timer')} · ${_sleepAt!.difference(DateTime.now()).inMinutes + 1} ${tr('min')}')),
+                    PopupMenuItem(
+                        value: 'ab',
+                        child: Text(_abA == null
+                            ? tr('A-B repeat: set start')
+                            : _abB == null
+                                ? tr('A-B repeat: set end')
+                                : tr('A-B repeat: turn off'))),
                     PopupMenuItem(
                         value: 'repeat',
                         child: Text(
