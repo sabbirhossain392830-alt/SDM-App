@@ -870,7 +870,6 @@ class _PlayerScreenState extends State<PlayerScreen>
               if (_c == null && _err == null)
                 const Center(child: CircularProgressIndicator()),
               if (_err != null) _errorView(),
-              if (!_pip && _err == null) _zoomPill(),
               if (!_pip && _err == null) _hudView(),
               if (!_pip && _err == null) _controls(),
               if (!_pip && _err == null && _panel != null) _panelView(),
@@ -1024,49 +1023,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       _pan = Offset.zero;
     });
     _showHud(Icons.zoom_out_rounded, '100%');
-  }
-
-  /// Small pill while the picture is zoomed: shows the zoom, tap = back to 100%.
-  Widget _zoomPill() {
-    if (_zoom <= 1.01 || _locked) return const SizedBox.shrink();
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: EdgeInsets.only(top: _ui ? 108 : 14),
-            child: Material(
-              color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: _resetZoom,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.zoom_in_rounded,
-                        color: Colors.white, size: 18),
-                    const SizedBox(width: 6),
-                    Text('${(_zoom * 100).round()}%',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.close_rounded,
-                        color: Colors.white70, size: 16),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _gestures(Size size) {
