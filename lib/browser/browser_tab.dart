@@ -99,6 +99,9 @@ class BrowserTab extends ChangeNotifier {
   /// Set when the tab was opened by a page (target=_blank / window.open).
   int? windowId;
 
+  /// The tab this one was opened from (Back / close returns there).
+  String? openerId;
+
   /// URL the WebView is created with. `null` = no WebView yet (home page).
   String? pendingUrl;
 

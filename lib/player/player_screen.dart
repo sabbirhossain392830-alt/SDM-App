@@ -94,6 +94,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _bgPlay = false; // keep playing when the app is left
   // When the app is left, the sound moves to a plain audio player (the video
   // surface is gone then) and comes back to the picture on return.
+  bool _moreRow = false; // extra round buttons next to rotate
   bool _showRemain = false; // seek bar end shows time left
   bool _handoff = false; // the sound is with BgAudio right now
   Future<bool>? _handoffF;
@@ -197,6 +198,21 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if (mounted) setState(() {});
     _bgSync();
+  }
+
+  Future<void> _shot() async {
+    final c = _c;
+    if (c == null || _list.isEmpty) return;
+    bool ok = false;
+    try {
+      ok = (await _chan.invokeMethod<bool>('frame', {
+            'path': _list[_i],
+            'ms': c.value.position.inMilliseconds,
+          })) ??
+          false;
+    } catch (_) {}
+    _showHud(ok ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded,
+        tr(ok ? 'Screenshot saved' : 'Could not save screenshot'));
   }
 
   void _toggleBg() {
@@ -1152,6 +1168,28 @@ class _PlayerScreenState extends State<PlayerScreen>
                   _kickHide();
                 },
         );
+    Widget round(IconData i, VoidCallback f,
+            {bool on = false, bool small = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Material(
+            color: on
+                ? const Color(0xFF6FA3FF).withValues(alpha: 0.85)
+                : Colors.black.withValues(alpha: 0.38),
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () {
+                f();
+                _kickHide();
+              },
+              child: Padding(
+                padding: EdgeInsets.all(small ? 7 : 11),
+                child: Icon(i, color: Colors.white, size: small ? 20 : 25),
+              ),
+            ),
+          ),
+        );
     return Stack(children: [
       // top: back, name, subtitles, audio, more  (+ a small row under it)
       Positioned(
@@ -1180,14 +1218,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                           fontSize: 16,
                           fontWeight: FontWeight.w500)),
                 ),
-                if (!_isAudio)
-                  IconButton(
-                    tooltip: tr('Play in background'),
-                    iconSize: 28,
-                    color: _bgPlay ? const Color(0xFF6FA3FF) : Colors.white,
-                    icon: const Icon(Icons.headphones_rounded),
-                    onPressed: _toggleBg,
-                  ),
                 if (!_isAudio && _tracks.length > 1)
                   plain(Icons.music_note_rounded,
                       () => setState(() => _panel = _Panel.audio)),
@@ -1247,39 +1277,56 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               ]),
               Padding(
-                padding: const EdgeInsets.only(left: 12, top: 4),
+                padding: const EdgeInsets.only(left: 8, top: 2),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(30),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  PopupMenuButton<String>(
-                    tooltip: tr('Speed'),
-                    onSelected: (v) => _setSpeed(double.parse(v)),
-                    itemBuilder: (_) => [
-                      for (final x in const [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
-                        CheckedPopupMenuItem<String>(
-                            value: '$x', checked: _speed == x, child: Text('${x}x')),
-                    ],
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      child: Text(
-                          '${_speed == _speed.roundToDouble() ? _speed.toInt() : _speed}X',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700)),
-                    ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      PopupMenuButton<String>(
+                        tooltip: tr('Speed'),
+                        onSelected: (v) => _setSpeed(double.parse(v)),
+                        itemBuilder: (_) => [
+                          for (final x in const [
+                            0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0
+                          ])
+                            CheckedPopupMenuItem<String>(
+                                value: '$x',
+                                checked: _speed == x,
+                                child: Text('${x}x')),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          child: Text(
+                              '${_speed == _speed.roundToDouble() ? _speed.toInt() : _speed}X',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      if (!_isAudio) round(Icons.photo_camera_outlined, _shot),
+                      if (!_isAudio)
+                        round(Icons.headphones_rounded, _toggleBg,
+                            on: _bgPlay),
+                      if (!_isAudio) round(Icons.screen_rotation_rounded, _rotate),
+                      round(
+                          _moreRow
+                              ? Icons.chevron_left_rounded
+                              : Icons.chevron_right_rounded,
+                          () => setState(() => _moreRow = !_moreRow),
+                          small: true),
+                      if (_moreRow) ...[
+                        round(Icons.replay_10_rounded, () => _seekBy(-10)),
+                        round(Icons.forward_10_rounded, () => _seekBy(10)),
+                        round(Icons.repeat_rounded, _abRepeat,
+                            on: _abA != null),
+                        round(Icons.bedtime_outlined, _pickSleep,
+                            on: _sleepAt != null),
+                      ],
+                    ]),
                   ),
-                  if (!_isAudio)
-                    plain(Icons.screen_rotation_rounded, _rotate, size: 26),
-                  plain(Icons.replay_10_rounded, () => _seekBy(-10), size: 26),
-                  plain(Icons.forward_10_rounded, () => _seekBy(10), size: 26),
-                ]),
-              ),
                 ),
               ),
             ]),
