@@ -202,7 +202,7 @@ class BrowserController extends ChangeNotifier {
     httpsUpgrade = p.getBool('b_httpsUp') ?? true;
     themeMode = ThemeMode.values.firstWhere(
       (m) => m.name == p.getString('b_theme'),
-      orElse: () => ThemeMode.system,
+      orElse: () => ThemeMode.light, // first start: light mode
     );
 
     shortcuts = _withoutRetired(_readList(p, 'b_shortcuts', Shortcut.fromJson));

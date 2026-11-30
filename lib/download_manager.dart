@@ -908,13 +908,9 @@ class DownloadManager extends ChangeNotifier {
       item.downloaded = item.total > 0 ? item.total : item.downloaded;
       item.status = DlStatus.completed;
       item.speed = 0;
-      // saved in the phone's Music / Movies folder: tell Android, so the file
-      // shows up at once in the music app and the gallery
-      final dp = item.dirPath;
-      if (dp.startsWith('/storage/emulated/0/Music') ||
-          dp.startsWith('/storage/emulated/0/Movies')) {
-        MediaMeta.scan(item.savePath);
-      }
+      // tell Android about the finished file, so it shows up at once in the
+      // phone's Downloads list (top, newest first), the music app and gallery
+      MediaMeta.scan(item.savePath);
     } on DioException catch (e) {
       run.ticker?.cancel();
       item.speed = 0;
