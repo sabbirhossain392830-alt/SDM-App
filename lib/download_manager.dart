@@ -204,8 +204,18 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// [base]/Video, [base]/Music ... when sorting is on, otherwise [base].
-  String sortedDir(String base, String fileName) =>
-      sortByType ? '$base/${typeFolder(fileName)}' : base;
+  String sortedDir(String base, String fileName) {
+    if (!sortByType) return base;
+    final f = typeFolder(fileName);
+    // zip / documents / apps / other files go straight into the phone's own
+    // Download folder (they show up in its download list); video, music and
+    // pictures keep their own folders
+    if (const {'Archives', 'Documents', 'Apps', 'Other'}.contains(f)) {
+      final m = RegExp(r'^(.*/Download)/(SDM|FastGet)$').firstMatch(base);
+      if (m != null) return m.group(1)!;
+    }
+    return '$base/$f';
+  }
 
   Future<void> setMaxActive(int v) async {
     maxActive = v.clamp(1, 10);
