@@ -94,6 +94,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _bgPlay = false; // keep playing when the app is left
   // When the app is left, the sound moves to a plain audio player (the video
   // surface is gone then) and comes back to the picture on return.
+  bool _showRemain = false; // seek bar end shows time left
   bool _handoff = false; // the sound is with BgAudio right now
   Future<bool>? _handoffF;
   bool _landscape = true;
@@ -217,6 +218,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (a == 'toggle') {
         _playPause();
         _bgSync();
+      } else if (a == 'noisy') {
+        if (_c?.value.isPlaying ?? false) {
+          _playPause();
+          _bgSync();
+        }
       } else if (a == 'next') {
         if (_i + 1 < _list.length) _load(_i + 1);
       } else if (a == 'prev') {
@@ -1132,8 +1138,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     icon: const Icon(Icons.headphones_rounded),
                     onPressed: _toggleBg,
                   ),
-                plain(Icons.music_note_rounded,
-                    () => setState(() => _panel = _Panel.audio)),
+                if (!_isAudio && _tracks.length > 1)
+                  plain(Icons.music_note_rounded,
+                      () => setState(() => _panel = _Panel.audio)),
                 if (!_isAudio)
                   plain(Icons.subtitles_rounded,
                       () => setState(() => _panel = _Panel.sub)),
@@ -1173,9 +1180,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                         value: 'repeat',
                         child: Text(
                             '${tr('Repeat')}: ${tr(const ['Repeat off', 'Repeat this one', 'Repeat all'][_repeat])}')),
-                    PopupMenuItem(
-                        value: 'mute',
-                        child: Text(tr(_muted ? 'Unmute' : 'Mute'))),
                     PopupMenuItem(value: 'share', child: Text(tr('Share'))),
                     PopupMenuItem(value: 'info', child: Text(tr('Video info'))),
                     PopupMenuItem(
@@ -1197,7 +1201,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     tooltip: tr('Speed'),
                     onSelected: (v) => _setSpeed(double.parse(v)),
                     itemBuilder: (_) => [
-                      for (final x in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+                      for (final x in const [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
                         CheckedPopupMenuItem<String>(
                             value: '$x', checked: _speed == x, child: Text('${x}x')),
                     ],
@@ -1496,7 +1500,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                   min: 0,
                   max: dur <= 0 ? 1 : dur,
                   onChangeStart: (_) => _hideT?.cancel(),
-                  onChanged: (x) => setState(() => _dragV = x),
+                  onChanged: (x) {
+                    setState(() => _dragV = x);
+                    _showHud(Icons.timer_outlined,
+                        _fmt(Duration(milliseconds: x.round())));
+                  },
                   onChangeEnd: (x) {
                     c.seekTo(Duration(milliseconds: x.round()));
                     setState(() => _dragV = null);
@@ -1505,8 +1513,20 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               ),
             ),
-            Text(_fmt(v.duration),
-                style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+            GestureDetector(
+              onTap: () {
+                setState(() => _showRemain = !_showRemain);
+                _kickHide();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                    _showRemain
+                        ? '-${_fmt(Duration(milliseconds: (dur - pos).round().clamp(0, 1 << 40)))}'
+                        : _fmt(v.duration),
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+              ),
+            ),
           ]),
         );
       },

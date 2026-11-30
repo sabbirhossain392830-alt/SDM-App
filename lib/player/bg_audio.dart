@@ -57,7 +57,13 @@ class BgAudio {
   }
 
   Future<dynamic> _handle(MethodCall call) async {
-    if (call.method == 'pip') {
+    if (call.method == 'noisy') {
+      if (active) {
+        if (_ap?.playing ?? false) await toggle();
+      } else {
+        fg?.call('noisy');
+      }
+    } else if (call.method == 'pip') {
       onPip?.call(call.arguments == true);
     } else if (call.method == 'bgAction') {
       final a = call.arguments as String?;
