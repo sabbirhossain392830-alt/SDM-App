@@ -32,12 +32,14 @@ class TabView extends StatelessWidget {
     return ListenableBuilder(
       listenable: tab,
       builder: (context, _) {
+        // the tab on screen always gets its WebView (restored tabs too)
+        if (browser.current == tab) tab.activated = true;
         return Stack(
           children: [
             if (tab.hasWebView && tab.activated)
               Positioned.fill(
                 child: _WebHost(
-                  key: ValueKey('host_${tab.id}'),
+                  key: ValueKey('host_${tab.id}_${tab.nonce}'),
                   tab: tab,
                   browser: browser,
                   onDownload: onDownload,
@@ -87,7 +89,7 @@ class _WebHost extends StatefulWidget {
   State<_WebHost> createState() => _WebHostState();
 }
 
-class _WebHostState extends State<_WebHost> {
+class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
   late final Widget _web;
   late final PullToRefreshController _pull;
 
@@ -109,8 +111,31 @@ class _WebHostState extends State<_WebHost> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (browser.current != tab) return;
+    _probe();
+  }
+
+  /// After a long time in the background Android may kill the page: if the
+  /// WebView no longer answers, build it again.
+  Future<void> _probe() async {
+    final c = tab.controller;
+    if (c == null || tab.showHome) return;
+    try {
+      c.resume();
+      await c
+          .evaluateJavascript(source: '1')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      if (mounted && tab.controller == c) tab.revive();
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     tab.findController = FindInteractionController(
       onFindResultReceived:
@@ -203,6 +228,9 @@ class _WebHostState extends State<_WebHost> {
         tab.update(() => tab.favicon = icon);
         browser.rememberIcon(tab.url, icon);
       },
+      onRenderProcessGone: (c, detail) {
+        if (mounted) tab.revive();
+      },
       onLoadStop: (c, url) async {
         if (browser.darkPages) c.evaluateJavascript(source: BrowserController.darkOnJs);
         if (url != null) tab.setUrl(url.toString());
@@ -215,6 +243,13 @@ class _WebHostState extends State<_WebHost> {
         });
         _pull.endRefreshing();
         await browser.refreshNavState(tab);
+        try {
+          final h = await c.getCopyBackForwardList();
+          tab.histUrls = [
+            for (final e in h?.list ?? const <WebHistoryItem>[])
+              if (e.url != null) e.url.toString()
+          ];
+        } catch (_) {}
         browser.addHistory(tab);
         browser.saveTabs();
         if (browser.captureMedia) {
@@ -531,6 +566,7 @@ class _WebHostState extends State<_WebHost> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     tab.controller = null;
     try {
       tab.findController?.dispose();
