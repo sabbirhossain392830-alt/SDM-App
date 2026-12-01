@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../browser/browser_controller.dart';
 import '../browser/browser_screen.dart';
+import '../download_manager.dart';
 import '../l10n.dart';
 import '../player/bg_audio.dart';
 import '../player/player_screen.dart' show playInSdm;
@@ -23,6 +24,42 @@ class _MainShellState extends State<MainShell> {
   final _browser = BrowserController.instance;
   bool _browserBuilt = false; // built the first time it is opened, then kept
   final GlobalKey<NavigatorState> _settingsNav = GlobalKey<NavigatorState>();
+
+  bool _askedFiles = false;
+
+  /// Play tab opened without "all files access": ask for it (once per start),
+  /// then list the videos, songs and zip files downloaded earlier.
+  Future<void> _askFilesAccess() async {
+    final dm = DownloadManager.instance;
+    if (_askedFiles || await dm.hasAllFilesAccess() || !mounted) return;
+    _askedFiles = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.folder_open_rounded),
+        title: const T('Allow access'),
+        content: const T(
+            'Allow access to all files to see the videos, songs and zip files you downloaded before'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const T('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const T('Allow')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (await dm.askAllFilesAccess()) {
+      final n = await dm.importExisting();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(n > 0
+              ? (L10n.instance.isBn ? '$n টি ফাইল পাওয়া গেছে' : '$n files found')
+              : tr('No earlier downloads found'))));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,6 +131,7 @@ class _MainShellState extends State<MainShell> {
                   HapticFeedback.selectionClick();
                   _browser.closeScreen();
                   setState(() => _i = v);
+                  if (v == 1) _askFilesAccess();
                 },
                 destinations: [
                   dest(Icons.search_rounded, 'Download'),
