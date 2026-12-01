@@ -369,7 +369,6 @@ const Map<String, String> _bn = {
   'Notification settings reset': 'নোটিফিকেশন সেটিংস রিসেট হয়েছে',
   'Notifications are blocked': 'নোটিফিকেশন বন্ধ করা আছে',
   'Allow them to see download progress and finished alerts.': 'ডাউনলোডের অগ্রগতি ও শেষ হওয়ার খবর দেখতে অনুমতি দিন।',
-  'Allow': 'অনুমতি দিন',
   'Notifications are allowed': 'নোটিফিকেশনের অনুমতি দেওয়া আছে',
   'While downloading': 'ডাউনলোড চলার সময়',
   'Show progress details': 'অগ্রগতির বিবরণ দেখান',
