@@ -172,6 +172,66 @@ final Set<String> _allAdDomains = {
   for (final d in _moreAdDomains) d.trim(),
 };
 
+/// Betting / casino / gambling sites (and their mirrors).
+const List<String> _gamblingDomains = [
+  '1xbet.com', '1xbet.bd', '1xbet.mobi', '1xbet.org', '1xbet.net',
+  '1xbetbd.com', '1xbet-bd.com', '1xlite.com', '1xbit.com', '1xgames.com',
+  '1xslots.com', '1x-bet.com', '1xbetapk.com', '1xbetapp.com',
+  'melbet.com', 'melbet.bd', 'melbet-bd.com', 'mostbet.com', 'mostbet.bd',
+  'mostbet-bd.com', 'betwinner.com', 'linebet.com', 'linebet.bd',
+  'parimatch.com', 'parimatch.in', '22bet.com', '22bet.bd', '20bet.com',
+  'megapari.com', 'paripesa.com', 'helabet.com', 'betandyou.com',
+  '888starz.bet', '1win.com', '1win.in', '1win.pro', '1winbd.com',
+  'pin-up.casino', 'pinup.bet', 'pin-up.bet', 'pinco.casino',
+  'bet365.com', 'betway.com', 'betfair.com', 'bwin.com', 'unibet.com',
+  'ladbrokes.com', 'williamhill.com', 'paddypower.com',
+  'betano.com', 'betmgm.com', 'draftkings.com', 'fanduel.com',
+  'bovada.lv', 'betonline.ag', 'pokerstars.com', '888casino.com',
+  '888poker.com', '888sport.com', 'stake.com', 'stake.bet', 'bc.game',
+  'roobet.com', 'rollbit.com', 'duelbits.com', 'gamdom.com', 'cloudbet.com',
+  'sportsbet.io', 'fun88.com', 'dafabet.com', 'dafa.com', '10cric.com',
+  '4rabet.com', 'rajabets.com', 'krikya.com', 'marvelbet.com',
+  'babu88.com', 'babu88.app', 'jeetbuzz.com', 'jeetbuzz.net',
+  'baji.live', 'baji999.com', 'baji.com', 'crickex.com', 'crickex.app',
+  'bj88.com', 'nagad88.com', 'lotus365.com', 'sky247.com',
+  'betvisa.com', 'jilibet.com', 'royalpanda.com',
+  'jackpotcity.com', 'spinpalace.com', 'leovegas.com', 'casumo.com',
+  'mrgreen.com', 'betsson.com', 'betsafe.com', 'nordicbet.com',
+  'bet-at-home.com', 'sbobet.com', 'ibcbet.com', 'maxbet.com',
+  'pinnacle.com', 'betfred.com', 'tonybet.com', 'vbet.com', 'betcity.ru',
+  'fonbet.ru', 'winline.ru', 'leon.bet', 'olimpbet.kz', 'betboom.ru',
+  'galabingo.com', 'partypoker.com', 'bodog.com', 'slotomania.com',
+  'ggpoker.com', 'bitcasino.io', 'mbit.casino', 'fairspin.io',
+  'bluechip.io', 'wildcasino.ag', 'ignitioncasino.eu',
+];
+
+/// Words that give a betting site away even when it uses a new mirror domain.
+const List<String> _gamblingWords = [
+  '1xbet', '1xslots', '1xlite', 'melbet', 'mostbet', 'betwinner', 'linebet',
+  'parimatch', '22bet', 'megapari', 'paripesa', 'babu88', 'jeetbuzz',
+  'crickex', 'casino', 'sportsbet', 'bet365', '1win', 'pinup', 'pin-up',
+  'betting', 'sportsbook', 'jackpot', 'baji999', 'lotus365',
+];
+
+bool _isGamblingHost(String host) {
+  final h = host.toLowerCase();
+  for (final w in _gamblingWords) {
+    if (h.contains(w)) return true;
+  }
+  var s = h;
+  while (true) {
+    if (_gamblingSet.contains(s)) return true;
+    final i = s.indexOf('.');
+    if (i < 0) return false;
+    s = s.substring(i + 1);
+  }
+}
+
+final Set<String> _gamblingSet = {..._gamblingDomains};
+
+const String gamblingBlockedMsg =
+    'Blocked: gambling / betting site · জুয়ার সাইট ব্লক করা হয়েছে';
+
 bool _isAdHost(String host) {
   final h = host.toLowerCase();
   // walk up the labels: a.b.example.com -> b.example.com -> example.com
@@ -250,6 +310,9 @@ class BrowserController extends ChangeNotifier {
   int active = 0;
 
   bool blockAds = false;
+
+  /// Betting / casino sites are blocked (on by default).
+  bool blockGambling = true;
   bool captureMedia = false;
   bool desktopMode = false;
   bool darkPages = false;
@@ -293,6 +356,7 @@ class BrowserController extends ChangeNotifier {
   Future<void> init() async {
     final p = _prefs = await SharedPreferences.getInstance();
     blockAds = p.getBool('b_blockAds') ?? false;
+    blockGambling = p.getBool('b_blockGambling') ?? true;
     // capturing is on by default now (key renamed so old 'off' is not kept)
     captureMedia = p.getBool('b_capture2') ?? true;
     bubbleX = p.getDouble('b_bx') ?? 1.0;
@@ -369,6 +433,7 @@ class BrowserController extends ChangeNotifier {
     final p = _prefs;
     if (p == null) return;
     await p.setBool('b_blockAds', blockAds);
+    await p.setBool('b_blockGambling', blockGambling);
     await p.setBool('b_capture2', captureMedia);
     await p.setBool('b_desktop', desktopMode);
     await p.setBool('b_darkPages', darkPages);
@@ -585,6 +650,12 @@ class BrowserController extends ChangeNotifier {
       t.upgradedFrom = url;
       url = up;
     }
+    final gh = Uri.tryParse(url)?.host ?? '';
+    if (gh.isNotEmpty && isGamblingHost(gh)) {
+      t.setShowHome(false);
+      t.update(() => t.error = gamblingBlockedMsg);
+      return;
+    }
     t.error = null;
     t.setShowHome(false);
     final c = t.controller;
@@ -679,7 +750,21 @@ class BrowserController extends ChangeNotifier {
             : UserPreferredContentMode.RECOMMENDED,
         // with ad blocking on, a page may not open windows by itself at all
         javaScriptCanOpenWindowsAutomatically: !blockAds,
-        contentBlockers: blockAds
+        contentBlockers: (blockGambling
+                ? [
+                    ContentBlocker(
+                      trigger: ContentBlockerTrigger(
+                          urlFilter: r'^https?://([^/]*\.)?(' +
+                              _gamblingDomains
+                                  .map((d) => d.replaceAll('.', r'\.'))
+                                  .join('|') +
+                              r')(:\d+)?(/.*)?$'),
+                      action: ContentBlockerAction(
+                          type: ContentBlockerActionType.BLOCK),
+                    ),
+                  ]
+                : <ContentBlocker>[]) +
+            (blockAds
             ? [
                 for (final p in _adPatterns)
                   ContentBlocker(
@@ -694,7 +779,7 @@ class BrowserController extends ChangeNotifier {
                       selector: _adHideSelectors),
                 ),
               ]
-            : [],
+            : <ContentBlocker>[]),
       );
 
   Future<void> _applySettings({bool reloadPages = false}) async {
@@ -706,6 +791,13 @@ class BrowserController extends ChangeNotifier {
         if (reloadPages && !t.showHome) await c.reload();
       } catch (_) {}
     }
+  }
+
+  Future<void> setBlockGambling(bool v) async {
+    blockGambling = v;
+    notifyListeners();
+    await _applySettings(reloadPages: true);
+    await save();
   }
 
   Future<void> setBlockAds(bool v) async {
@@ -1087,6 +1179,7 @@ class BrowserController extends ChangeNotifier {
 
   /// True when [host] belongs to an ad / tracker / pop-up network.
   bool isAdHost(String host) => _isAdHost(host);
+  bool isGamblingHost(String host) => blockGambling && _isGamblingHost(host);
 
   static String _extOf(String url) {
     final u = Uri.tryParse(url);

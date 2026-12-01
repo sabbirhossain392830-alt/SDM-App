@@ -194,6 +194,14 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
         );
       },
       onLoadStart: (c, url) {
+        if (url != null && browser.isGamblingHost(url.host)) {
+          c.stopLoading();
+          tab.update(() {
+            tab.error = gamblingBlockedMsg;
+            tab.isLoading = false;
+          });
+          return;
+        }
         if (browser.darkPages) c.evaluateJavascript(source: BrowserController.darkOnJs);
         if (url != null) tab.setUrl(url.toString());
         if (tab.incognito && url != null) {
@@ -288,6 +296,16 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
         final scheme = u.scheme;
         if (scheme == 'http' || scheme == 'https') {
           final uri = Uri.tryParse(u.toString());
+          // betting / casino sites never open
+          if (action.isForMainFrame &&
+              uri != null &&
+              browser.isGamblingHost(uri.host)) {
+            tab.update(() {
+              tab.error = gamblingBlockedMsg;
+              tab.isLoading = false;
+            });
+            return NavigationActionPolicy.CANCEL;
+          }
           // an ad network trying to take over the tab: stopped
           if (browser.blockAds &&
               action.isForMainFrame &&
