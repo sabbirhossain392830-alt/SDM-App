@@ -521,6 +521,10 @@ class DownloadManager extends ChangeNotifier {
       } catch (_) {}
     }
     notifyListeners();
+    // files from earlier installs show up by themselves when access is given
+    hasAllFilesAccess().then((ok) {
+      if (ok) importExisting();
+    });
   }
 
   Future<void> _save() async {
@@ -830,7 +834,92 @@ class DownloadManager extends ChangeNotifier {
   Future<void> refresh() async {
     await _wifiTick();
     await _save();
+    if (await hasAllFilesAccess()) await importExisting();
     notifyListeners();
+  }
+
+  // ---------------------------------------------- files already on the phone
+
+  /// True when the "manage all files" permission is granted (or not needed).
+  Future<bool> hasAllFilesAccess() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await Permission.manageExternalStorage.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opens the system "All files access" page. Returns true when granted.
+  Future<bool> askAllFilesAccess() async {
+    try {
+      final st = await Permission.manageExternalStorage.request();
+      return st.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Adds the video, audio and other files that earlier downloads left in the
+  /// SDM folders to the list (e.g. after reinstalling the app). Returns how
+  /// many were added.
+  Future<int> importExisting() async {
+    if (!Platform.isAndroid) return 0;
+    final roots = <String>{
+      '/storage/emulated/0/Download/$_folderName',
+      '/storage/emulated/0/Download/$_legacyFolderName',
+      if (_dir != null) _dir!,
+      if (_prefs?.getString('save_dir') != null) _prefs!.getString('save_dir')!,
+    };
+    final known = {for (final i in items) i.savePath};
+    final found = <File>[];
+    for (final r in roots) {
+      try {
+        final d = Directory(r);
+        if (!await d.exists()) continue;
+        await for (final e in d.list(recursive: true, followLinks: false)) {
+          if (e is! File) continue;
+          final name = e.path.split('/').last;
+          if (name.startsWith('.') || name.endsWith('.part')) continue;
+          if (known.contains(e.path)) continue;
+          known.add(e.path);
+          found.add(e);
+        }
+      } catch (_) {}
+    }
+    if (found.isEmpty) return 0;
+    final stamped = <MapEntry<File, DateTime>>[];
+    for (final f in found) {
+      try {
+        if (await f.length() == 0) continue;
+        stamped.add(MapEntry(f, await f.lastModified()));
+      } catch (_) {}
+    }
+    stamped.sort((a, b) => a.value.compareTo(b.value)); // oldest first
+    var n = 0;
+    for (final s in stamped) {
+      final path = s.key.path;
+      final cut = path.lastIndexOf('/');
+      final size = await s.key.length();
+      items.insert(
+        0,
+        DownloadItem(
+          id: 'imp_${path.hashCode}_${s.value.millisecondsSinceEpoch}',
+          url: '',
+          fileName: path.substring(cut + 1),
+          dirPath: path.substring(0, cut),
+          total: size,
+          downloaded: size,
+          status: DlStatus.completed,
+        ),
+      );
+      n++;
+    }
+    if (n > 0) {
+      await _save();
+      notifyListeners();
+    }
+    return n;
   }
 
   /// Folder chosen as default (shown in settings).

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../browser/browser_controller.dart';
 import '../browser/download_prompt.dart';
 import '../l10n.dart';
+import 'search_page.dart';
 
 /// The start page of SDM: the title, the search box and the shortcuts. It is
 /// the Download tab and also the new-tab page of the browser.
@@ -78,7 +79,20 @@ class _HomeHeroState extends State<HomeHero> {
     final c = await Clipboard.getData('text/plain');
     final t = c?.text?.trim();
     if (t == null || t.isEmpty) return;
-    setState(() => _search.text = t);
+    _openSearch(t);
+  }
+
+  /// The search box opens the full search page (slides up from the bottom).
+  Future<void> _openSearch([String initial = '']) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    return openSearchPage(
+      context,
+      initial: initial,
+      onGo: _go,
+      onSite: widget.onSite,
+      onAdd: _addShortcut,
+      onRemove: _removeShortcut,
+    );
   }
 
   @override
@@ -120,6 +134,8 @@ class _HomeHeroState extends State<HomeHero> {
             Expanded(
               child: TextField(
                 controller: _search,
+                readOnly: true,
+                onTap: _openSearch,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.search,
                 onSubmitted: _go,
@@ -143,7 +159,7 @@ class _HomeHeroState extends State<HomeHero> {
                     foregroundColor: Colors.white,
                     fixedSize: const Size(46, 46)),
                 icon: const Icon(Icons.search_rounded),
-                onPressed: () => _go(_search.text),
+                onPressed: () => _openSearch(_search.text),
               ),
             ),
           ]),

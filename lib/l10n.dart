@@ -155,6 +155,14 @@ const Map<String, String> _bn = {
   'No history yet': 'এখনো কোনো ইতিহাস নেই',
   'No bookmarks yet': 'এখনো কোনো বুকমার্ক নেই',
   'Block ads': 'বিজ্ঞাপন ব্লক করুন',
+  'No earlier downloads found': 'আগের কোনো ডাউনলোড পাওয়া যায়নি',
+  'Allow access to all files to see the videos, songs and zip files you downloaded before':
+      'আগে ডাউনলোড করা ভিডিও, গান ও জিপ ফাইল লিস্টে দেখতে সব ফাইলের অ্যাক্সেস দিন',
+  'Allow': 'অনুমতি দিন',
+  'Hot searches': 'জনপ্রিয় সার্চ',
+  'View sites': 'সাইট দেখুন',
+  'View all': 'সব দেখুন',
+  'Top hits': 'টপ হিটস',
   'Block gambling sites': 'জুয়ার সাইট ব্লক করুন',
   '1xBet and other betting / casino sites never open':
       '1xBet সহ সব বেটিং ও ক্যাসিনো সাইট খুলবে না',

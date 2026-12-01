@@ -95,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _refresh() async {
     await dm.refresh();
+    await _checkAccess();
     await UpdateChecker.instance.check(silent: true);
   }
 
@@ -548,10 +549,59 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
+  bool _hasAccess = true;
+  bool _accessChecked = false;
+
+  Future<void> _checkAccess() async {
+    final ok = await dm.hasAllFilesAccess();
+    if (mounted && ok != _hasAccess) setState(() => _hasAccess = ok);
+  }
+
+  Future<void> _allowAccess() async {
+    final ok = await dm.askAllFilesAccess();
+    if (!mounted) return;
+    setState(() => _hasAccess = ok);
+    if (ok) {
+      final n = await dm.importExisting();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(n > 0
+              ? (L10n.instance.isBn ? '$n টি ফাইল পাওয়া গেছে' : '$n files found')
+              : tr('No earlier downloads found'))));
+    }
+  }
+
+  Widget _accessBanner() {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(children: [
+        Icon(Icons.folder_open_rounded, color: cs.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+              tr('Allow access to all files to see the videos, songs and zip files you downloaded before'),
+              style: const TextStyle(fontSize: 12.5, height: 1.3)),
+        ),
+        TextButton(onPressed: _allowAccess, child: const T('Allow')),
+      ]),
+    );
+  }
+
   Widget _listBody(List<DownloadItem> items) {
+    if (!_accessChecked) {
+      _accessChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkAccess());
+    }
     return Column(
         children: [
           const UpdateBanner(),
+          if (!_hasAccess) _accessBanner(),
           _summary(),
           _filters(),
           Expanded(
