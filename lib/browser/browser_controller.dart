@@ -88,26 +88,118 @@ const List<String> _adDomains = [
   'wpnrtnmrewunrtok.xyz', 'yllix.com', 'yuhuads.com', 'ziffstatic-ads.com',
 ];
 
+/// More ad / popup / tracker networks (kept apart so the list stays readable).
+const List<String> _moreAdDomains = [
+  // display + video ad networks
+  'adblade.com', 'adbooth.net', 'adbutler.com', 'adcolony.com',
+  'adentifi.com', 'adfox.ru', 'adgear.com', 'adgrx.com', 'adhese.com',
+  'adlightning.com', 'admanmedia.com', 'admedo.com', 'adocean.pl',
+  'adotmob.com', 'adpone.com', 'adriver.ru', 'adroll.com', 'adscale.de',
+  'adsco.re', 'adserver.com', 'adsnative.com', 'adspeed.net', 'adsupply.com',
+  'adtelligent.com', 'adtng.com', 'adtrace.org', 'advertserve.com',
+  'adverticum.net', 'advolution.de', 'adx1.com', 'adxcel-ec2.com',
+  'adzerk.net', 'adzouk.com', 'aniview.com', 'applovin.com', 'appier.net',
+  'atdmt.com', 'audiencerun.com', 'bannerflow.com', 'beachfront.com',
+  'bidr.io', 'brealtime.com', 'buysellads.com', 'carbonads.com',
+  'carbonads.net', 'chango.com',
+  'conversantmedia.com', 'cpx.to', 'cpmstar.com', 'dianomi.com',
+  'districtm.io', 'dmxleo.com', 'emxdgt.com', 'eqads.com', 'etargetnet.com',
+  'exponential.com', 'firstimpression.io', 'freewheel.tv', 'fwmrm.net',
+  'goadserver.com', 'gscontxt.net', 'imrworldwide.com', 'inmobi.com',
+  'innovid.com', 'insticator.com', 'ipredictive.com', 'ironsrc.com',
+  'justpremium.com', 'kargo.com', 'kixer.com', 'loopme.com', 'lkqd.net',
+  'mediavine.com', 'medianet.com', 'mookie1.com', 'mopub.com', 'nativo.com',
+  'nend.net', 'onetag-sys.com', 'optimatic.com', 'outbrainimg.com',
+  'plista.com', 'polldaddy-ads.com', 'primis.tech', 'pubmine.com',
+  'pubnation.com', 'quantumdex.io', 'reklamstore.com', 'revjet.com',
+  'rhythmone.com', 'rtbhouse.com', 'sekindo.com', 'servedby-buysellads.com',
+  'smaato.net', 'smilewanted.com', 'sovrn.com', 'stackadapt.com',
+  'startappservice.com', 'stickyadstv.com', 'synacor-ads.com',
+  'tapjoy.com', 'tremorhub.com', 'unrulymedia.com', 'unityads.unity3d.com',
+  'vdo.ai', 'vertamedia.com', 'viewdeos.com', 'vungle.com', 'yieldone.com',
+  'yieldmo.com', 'zergnet.com', 'ad4m.at', 'adnium.com', 'adshnk.com',
+  // pop-up / pop-under / redirect / push spam
+  'adsco.re', 'clickadilla.com', 'clickdealer.com', 'popunderjs.com',
+  'popundertotal.com', 'poponclick.com', 'pop-under.ru', 'popcpm.com',
+  'popads.media', 'ppcnt.eu', 'ppcnt.co', 'trafmag.com', 'trafficstars.com',
+  'tsyndicate.com', 'startappexchange.com', 'mobtrks.com', 'mobiletracking.ru',
+  'go2affise.com', 'bodelen.com', 'cdn4ads.com', 'cdnads.com',
+  'ad-delivery.net', 'adexchangeprediction.com', 'affbuzzads.com',
+  'afcpatrk.com', 'aff-handler.com', 'bannedbrowser.com',
+  'betterbidder.com', 'bigbasketmedia.com', 'cloudfront-ads.net',
+  'datingadvertising.com', 'ezmob.com', 'ezoic.net', 'foxnetworks-ads.com',
+  'gandrad.org', 'gosquared-ads.com', 'greatdexchange.com', 'hbpjmp.com',
+  'hubspotads.com', 'jads.co', 'juicyads.net', 'linkbucks.com',
+  'linkshrink.ads', 'lp-trk.com', 'mellowads.com', 'mobicow.com',
+  'mobidea.com', 'mondiad.com', 'myadcash.com', 'naughtyads.com',
+  'neodatagroup.com', 'newsmaxfeednetwork.com', 'nsmpydfe.net',
+  'onclasrv.com', 'ophvkhq.com', 'pippiads.com', 'plugrush.com',
+  'pushails.com', 'pushame.com', 'pushanert.com', 'push2check.com',
+  'pushprofit.net', 'pushnami.com', 'pushcrew.com', 'pushmonetization.com',
+  'pushsar.com', 'qksrv.net', 'rtmark.net', 'runative-syndicate.com',
+  'sexad.net', 'cpalead.com', 'cpabuild.com', 'cpagrip.com',
+  'ogads.com', 'mylead.global', 'lnkr.us', 'trackmytraffic.biz',
+  'tubecorporate.com', 'tubeadnetwork.com', 'xlviirdr.com', 'xtendmedia.com',
+  'yeahmobi.com', 'adtrafficquality.google', 'ad.doubleclick.net',
+  'pagead2.googlesyndication.com', 'securepubads.g.doubleclick.net',
+  // analytics / tracking / fingerprinting
+  'statcounter.com', 'histats.com', 'clicky.com', 'matomo.cloud',
+  'optimizely.com', 'fullstory.com', 'logrocket.com', 'smartlook.com',
+  'luckyorange.com', 'inspectlet.com', 'heap.io', 'heapanalytics.com',
+  'kissmetrics.com', 'clarity.ms', 'bat.bing.com', 'px.ads.linkedin.com',
+  'pixel.facebook.com', 'tr.snapchat.com', 'sc-static.net',
+  'adsymptotic.com', 'agkn.com', 'bounceexchange.com', 'btloader.com',
+  'cdn.cookielaw.org', 'cookielaw.org', 'cookiebot.com', 'trustarc.com',
+  'quantserve.com', 'sharethis.com', 'addthis.com', 'addtoany-ads.com',
+  'disqusads.com', 'tynt.com', 'yimg-ads.com', 'zqtk.net', ' 2mdn.net',
+  'tpc.googlesyndication.com',
+  'partner.googleadservices.com', 'stats.g.doubleclick.net',
+  'ssl.google-analytics.com', 'analytics.google.com',
+  'api.ipify-ads.com', 'tags.tiqcdn.com', 'tiqcdn.com', 'ensighten.com',
+  'adobedtm.com', 'demandbase.com', 'pardot.com', 'marketo.net',
+  'hs-analytics.net', 'hsadspixel.net', 'hubspot-ads.com', 'doubleverify.com',
+  'integralads.com', 'iasds01.com', 'adlooxtracking.com', 'serving-sys.net',
+  'bttrack.com', 'bidtellect.com', 'turn.com', 'w55c.net', 'ml314.com',
+  'pippio.com', 'simpli.fi', 'semasio.net', 'ib-ibi.com', 'ads.yahoo.com',
+  'advertising.yahoo.com', 'gemini.yahoo.com', 'adserver.yahoo.com',
+  'ads.pubmatic.com', 'ads.rubiconproject.com', 'prebid.org',
+  'ads.mopub.com', 'ads.twitter.com', 'static.ads-twitter.com',
+  'an.facebook.com', 'ad.atdmt.com',
+];
+
+final Set<String> _allAdDomains = {
+  for (final d in _adDomains) d.trim(),
+  for (final d in _moreAdDomains) d.trim(),
+};
+
 bool _isAdHost(String host) {
   final h = host.toLowerCase();
-  for (final d in _adDomains) {
-    if (h == d || h.endsWith('.$d')) return true;
+  // walk up the labels: a.b.example.com -> b.example.com -> example.com
+  var s = h;
+  while (true) {
+    if (_allAdDomains.contains(s)) return true;
+    final i = s.indexOf('.');
+    if (i < 0) return false;
+    s = s.substring(i + 1);
   }
-  return false;
 }
 
 /// Request-blocking rules. Many hosts share one rule (the engine tests every
 /// request against every rule, so fewer rules means a faster page).
 final List<String> _adPatterns = [
-  for (var i = 0; i < _adDomains.length; i += 40)
+  for (var i = 0; i < _allAdDomains.length; i += 40)
     r'^https?://([^/]*\.)?(' +
-        _adDomains
+        _allAdDomains
             .skip(i)
             .take(40)
             .map((d) => d.replaceAll('.', r'\.'))
             .join('|') +
         r')(:\d+)?(/.*)?$',
   r'.*/(ads?|adserver|banners?)/[^/]*\.js(\?.*)?$',
+  r'.*/(pagead|adsbygoogle|show_ads|show_ads_impl|adframe|adview)[^/]*\.js(\?.*)?$',
+  r'.*/(pop|popup|popunder)(-|_)?(ads?|loader|code|tag)?\.js(\?.*)?$',
+  r'.*/(gpt|prebid|adsbygoogle)\.js(\?.*)?$',
+  r'^https?://[^/]*/(ads?|adv|banner|banners|sponsor)/[^?]*\.(gif|jpe?g|png|webp|swf)(\?.*)?$',
   r'.*[/?&_.-](popunder|popundr|clickunder)[/?&_.-].*',
 ];
 
@@ -118,6 +210,15 @@ const String _adHideSelectors = 'ins.adsbygoogle, .adsbygoogle, '
     'iframe[src*="adsterra"], iframe[src*="exoclick"], '
     '.ad-banner, .ad-container, .ads-container, .advert, .advertisement, '
     '.sponsored-ad, #ad-banner, #ads, #adContainer, '
+    '[id^="ad-slot"], [id^="ad_slot"], [id^="adslot"], [class^="ad-slot"], '
+    '[class*="adsbox"], [class*="ad-wrapper"], [class*="advertisement"], '
+    '[id*="advertisement"], [data-ad-slot], [data-ad-client], '
+    'iframe[src*="popads"], iframe[src*="propellerads"], '
+    'iframe[src*="clickadu"], iframe[src*="adcash"], iframe[src*="monetag"], '
+    'iframe[id^="google_ads"], iframe[name^="google_ads"], '
+    'a[href*="adsterra.com"], a[href*="exoclick.com"], '
+    'a[href*="popads.net"], a[href*="propellerads.com"], '
+    '.pop-overlay-ad, #pop-overlay, .sticky-ad, .adblock-notice, '
     // cookie / consent banners
     '#onetrust-banner-sdk, #onetrust-consent-sdk, .cookie-banner, '
     '.cookie-notice, #cookie-notice, #cookie-banner, .cc-window, '
@@ -230,7 +331,9 @@ class BrowserController extends ChangeNotifier {
             url: url.isEmpty ? null : url,
             title: (m['title'] as String?) ?? '',
             showHome: (m['showHome'] as bool?) ?? url.isEmpty,
-          ));
+          )..prefix = [
+              for (final u in (m['trail'] as List? ?? const [])) u.toString()
+            ]);
         }
         if (tabs.isNotEmpty) {
           active = (p.getInt('b_active') ?? 0).clamp(0, tabs.length - 1);

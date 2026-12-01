@@ -225,6 +225,18 @@ class _BrowserScreenState extends State<BrowserScreen> {
         await t.controller!.goBack();
         return;
       }
+      // restored tab: go to the page visited before the last app start
+      if (t.controller != null && t.prefix.isNotEmpty) {
+        final u = t.prefix.removeLast();
+        t.setUrl(u);
+        try {
+          await t.controller!.evaluateJavascript(
+              source: 'location.replace(${jsonEncode(u)})');
+        } catch (_) {
+          await t.controller!.loadUrl(urlRequest: URLRequest(url: WebUri(u)));
+        }
+        return;
+      }
       if (browser.tabs.length > 1) {
         browser.closeTab(browser.active);
       } else {
@@ -270,7 +282,6 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
-    browser.current.activated = true; // its WebView is created now
     // The browser sits in the main window even while another tab is shown:
     // it only takes the back button while it is the one on screen.
     return ValueListenableBuilder<bool>(
@@ -295,6 +306,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   Widget _scaffold(BuildContext context) {
     final t = browser.current;
+    t.activated = true; // its WebView is created now
     final cs = Theme.of(context).colorScheme;
     final showMedia =
         browser.captureMedia && !t.showHome && t.media.isNotEmpty;

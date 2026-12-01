@@ -112,6 +112,30 @@ class BrowserTab extends ChangeNotifier {
   /// only when first opened: the app starts faster and uses less memory.
   bool activated = false;
 
+  /// Bumped to build a brand-new WebView (render process died / page black).
+  int nonce = 0;
+
+  /// Pages visited before the WebView's own history starts (restored from the
+  /// last session), so Back still goes to the earlier link after a restart.
+  List<String> prefix = [];
+
+  /// The WebView's own history urls, as of the last finished load.
+  List<String> histUrls = [];
+
+  /// Throw the WebView away and build it again on the current address.
+  void revive() {
+    if (_url.isEmpty) return;
+    controller = null;
+    findController = null;
+    pendingUrl = _url;
+    wantsWebView = true;
+    activated = true;
+    isLoading = true;
+    error = null;
+    nonce++;
+    notifyListeners();
+  }
+
   /// The WebView's own User-Agent, asked once (used when fetching its media).
   String? userAgent;
 
@@ -213,5 +237,9 @@ class BrowserTab extends ChangeNotifier {
         'url': _url,
         'title': _title,
         'showHome': _showHome,
+        'trail': [
+          ...prefix,
+          if (histUrls.length > 1) ...histUrls.take(histUrls.length - 1),
+        ].reversed.take(30).toList().reversed.toList(),
       };
 }
