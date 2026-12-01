@@ -155,6 +155,9 @@ const Map<String, String> _bn = {
   'No history yet': 'এখনো কোনো ইতিহাস নেই',
   'No bookmarks yet': 'এখনো কোনো বুকমার্ক নেই',
   'Block ads': 'বিজ্ঞাপন ব্লক করুন',
+  'Block gambling sites': 'জুয়ার সাইট ব্লক করুন',
+  '1xBet and other betting / casino sites never open':
+      '1xBet সহ সব বেটিং ও ক্যাসিনো সাইট খুলবে না',
   'Blocks common ad and tracker domains':
       'পরিচিত বিজ্ঞাপন ও ট্র্যাকার ডোমেইন ব্লক করে',
   'Desktop mode': 'ডেস্কটপ মোড',

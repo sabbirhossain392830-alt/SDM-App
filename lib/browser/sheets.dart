@@ -416,6 +416,12 @@ class BrowserSettingsScreen extends StatelessWidget {
               onChanged: browser.setBlockAds,
             ),
             SwitchListTile(
+              title: const T('Block gambling sites'),
+              subtitle: const T('1xBet and other betting / casino sites never open'),
+              value: browser.blockGambling,
+              onChanged: browser.setBlockGambling,
+            ),
+            SwitchListTile(
               title: const T('Dark pages'),
               subtitle: const T('Shows web pages with a dark background'),
               value: browser.darkPages,
