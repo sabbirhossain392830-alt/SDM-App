@@ -1,63 +1,66 @@
 import 'package:flutter/material.dart';
 
-/// Faint, tilted icons of the apps SDM downloads from, behind the home page.
-/// Each app appears once. Drawn with built-in icons, so it adds nothing to
-/// the app size.
+/// Faint tilted app icons behind the home page, each shown once: only the
+/// apps and file types SDM really downloads. They fade out towards the middle
+/// of the screen. Built-in icons, so it adds nothing to the app size.
 class HomeBackdrop extends StatelessWidget {
   const HomeBackdrop({super.key});
 
-  // x as a fraction of the screen width, y in dp, tilt in radians
+  // centre x (share of the width), centre y (dp), tilt (degrees)
   static final List<_Ic> _icons = [
-    _Ic(const Color(0xFF1877F2), 0.04, 18, -0.25, text: 'f'),
-    _Ic(const Color(0xFFFF0000), 0.37, -8, 0.20, icon: Icons.play_arrow_rounded),
-    _Ic(const Color(0xFFD62976), 0.70, 20, -0.20, icon: Icons.photo_camera_outlined),
-    _Ic(const Color(0xFF25D366), -0.05, 128, 0.22,
+    _Ic(const Color(0xFFFF0000), 0.12, 62, -14, icon: Icons.play_arrow_rounded),
+    _Ic(const Color(0xFF1877F2), 0.40, 44, 10, text: 'f'),
+    _Ic(const Color(0xFFD62976), 0.68, 70, -9, icon: Icons.photo_camera_outlined),
+    _Ic(const Color(0xFF2B2B2B), 0.91, 46, 14, icon: Icons.music_note_rounded),
+    _Ic(const Color(0xFF25D366), 0.22, 168, 11,
         icon: Icons.chat_bubble_outline_rounded),
-    _Ic(const Color(0xFF2B2B2B), 0.31, 116, -0.18, icon: Icons.music_note_rounded),
-    _Ic(const Color(0xFF2AABEE), 0.64, 130, 0.20, icon: Icons.send_rounded),
-    _Ic(const Color(0xFFE60023), 0.91, 14, 0.18, text: 'P'),
+    _Ic(const Color(0xFF7C4DFF), 0.52, 150, -8, icon: Icons.headphones_rounded),
+    _Ic(const Color(0xFF2AABEE), 0.82, 172, 12, icon: Icons.send_rounded),
+    _Ic(const Color(0xFF00ACC1), 0.04, 262, -12, icon: Icons.link_rounded),
+    _Ic(const Color(0xFFFF9800), 0.96, 268, -10, icon: Icons.download_rounded),
   ];
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    const tile = 88.0;
+    const tile = 78.0;
+    final h = size.height * 0.5;
     return IgnorePointer(
       child: SizedBox(
         width: size.width,
-        height: 260,
+        height: h,
         child: ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (r) => const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [Colors.white, Colors.white, Colors.transparent],
-            stops: [0, 0.55, 1],
+            stops: [0, 0.5, 1],
           ).createShader(r),
           child: Opacity(
-            opacity: dark ? 0.065 : 0.05,
+            opacity: dark ? 0.085 : 0.065,
             child: Stack(clipBehavior: Clip.hardEdge, children: [
               for (final ic in _icons)
                 Positioned(
-                  left: ic.x * size.width,
-                  top: ic.y,
+                  left: ic.x * size.width - tile / 2,
+                  top: ic.y - tile / 2,
                   child: Transform.rotate(
-                    angle: ic.tilt,
+                    angle: ic.deg * 3.14159265 / 180,
                     child: Container(
                       width: tile,
                       height: tile,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: ic.color,
-                        borderRadius: BorderRadius.circular(24),
+                        borderRadius: BorderRadius.circular(22),
                       ),
                       child: ic.icon != null
-                          ? Icon(ic.icon, color: Colors.white, size: 50)
+                          ? Icon(ic.icon, color: Colors.white, size: 44)
                           : Text(ic.text!,
                               style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 50,
+                                  fontSize: 46,
                                   fontWeight: FontWeight.w800,
                                   height: 1)),
                     ),
@@ -73,8 +76,8 @@ class HomeBackdrop extends StatelessWidget {
 
 class _Ic {
   final Color color;
-  final double x, y, tilt;
+  final double x, y, deg;
   final IconData? icon;
   final String? text;
-  const _Ic(this.color, this.x, this.y, this.tilt, {this.icon, this.text});
+  _Ic(this.color, this.x, this.y, this.deg, {this.icon, this.text});
 }
