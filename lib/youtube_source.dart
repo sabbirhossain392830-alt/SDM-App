@@ -101,6 +101,129 @@ Future<({String title, String author})?> _oembed(String link) async {
   }
 }
 
+// YouTube's "Quest VR" player gives audio-only links that need no sign-in
+// token, but they work only when the download says it is the same player
+// (same name and version as in the request). So the request is made here.
+const _vrVersion = '1.65.10';
+const _vrUa = 'com.google.android.apps.youtube.vr.oculus/$_vrVersion '
+    '(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+
+/// Reads up to [len] bytes from [from] and gives the HTTP status (-1 = failed)
+/// and how many bytes came.
+Future<(int, int)> _readRange(String url, int from, int len) async {
+  final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
+    req.headers.set('User-Agent', _vrUa);
+    req.headers.set('Range', 'bytes=$from-${from + len - 1}');
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    var n = 0;
+    await for (final part in res.timeout(const Duration(seconds: 15))) {
+      n += part.length;
+    }
+    return (res.statusCode, n);
+  } catch (_) {
+    return (-1, 0);
+  } finally {
+    c.close(force: true);
+  }
+}
+
+/// The real audio-only file (M4A). Returned only if a test shows that the
+/// start, the middle and the end of it can all be read; otherwise null.
+Future<SheetChoice?> _realAudio(String videoId) async {
+  final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await c
+        .postUrl(Uri.parse('https://www.youtube.com/youtubei/v1/player?prettyPrint=false'))
+        .timeout(const Duration(seconds: 10));
+    req.headers
+      ..set('Content-Type', 'application/json')
+      ..set('User-Agent', _vrUa)
+      ..set('X-YouTube-Client-Name', '28')
+      ..set('X-YouTube-Client-Version', _vrVersion);
+    req.add(utf8.encode(jsonEncode({
+      'context': {
+        'client': {
+          'clientName': 'ANDROID_VR',
+          'clientVersion': _vrVersion,
+          'deviceMake': 'Oculus',
+          'deviceModel': 'Quest 3',
+          'osName': 'Android',
+          'osVersion': '12L',
+          'androidSdkVersion': 32,
+          'hl': 'en',
+          'gl': 'US',
+        }
+      },
+      'videoId': videoId,
+      'contentCheckOk': true,
+      'racyCheckOk': true,
+    })));
+    final res = await req.close().timeout(const Duration(seconds: 12));
+    final body = await res
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    final fmts = ((j['streamingData']?['adaptiveFormats']) as List?) ?? const [];
+    Map<String, dynamic>? best;
+    for (final f in fmts.whereType<Map<String, dynamic>>()) {
+      final mime = (f['mimeType'] as String?) ?? '';
+      if (!mime.startsWith('audio/mp4') || f['url'] is! String) continue;
+      if (best == null ||
+          ((f['bitrate'] as num?) ?? 0) > ((best['bitrate'] as num?) ?? 0)) {
+        best = f;
+      }
+    }
+    if (best == null) return null;
+    final url = best['url'] as String;
+    final size = int.tryParse('${best['contentLength']}') ?? 0;
+    if (size < 100000) return null;
+
+    // the test: start, middle and end must all be readable
+    const probe = 200000;
+    final r = await Future.wait([
+      _readRange(url, 0, probe),
+      _readRange(url, size ~/ 2, probe),
+      _readRange(url, size - probe, probe),
+    ]);
+    for (final x in r) {
+      if (!(x.$1 == 200 || x.$1 == 206) || x.$2 < probe ~/ 2) return null;
+    }
+    return SheetChoice(
+      label: 'Audio',
+      note: 'M4A',
+      url: url,
+      bytes: size,
+      ext: 'm4a',
+      mime: 'audio/mp4',
+      audio: true,
+      headers: {'User-Agent': _vrUa},
+      ranged: true,
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    c.close(force: true);
+  }
+}
+
+/// Swaps the "sound of a small video" for the real audio file when the real
+/// one passes its test. Never throws.
+Future<SheetData?> _audioUpgrade(SheetData base, String videoId) async {
+  final a = await _realAudio(videoId);
+  if (a == null) return null;
+  return SheetData(
+    title: base.title,
+    byline: base.byline,
+    thumbnail: base.thumbnail,
+    videos: base.videos,
+    audios: [a],
+  );
+}
+
 Future<SheetData> _load(String link) async {
   final yt = YoutubeExplode();
   try {
@@ -165,7 +288,7 @@ Future<SheetData> _load(String link) async {
       thumb = video?.thumbnails.mediumResUrl ?? thumb;
     } catch (_) {}
 
-    return SheetData(
+    final base = SheetData(
       title: video?.title ?? alt?.title ?? 'YouTube video',
       byline: [
         if (video != null && video.author.isNotEmpty) video.author,
@@ -176,6 +299,15 @@ Future<SheetData> _load(String link) async {
       thumbnail: thumb,
       videos: videos,
       audios: audios,
+    );
+    // in the background: look for the real (small) audio file
+    return SheetData(
+      title: base.title,
+      byline: base.byline,
+      thumbnail: base.thumbnail,
+      videos: base.videos,
+      audios: base.audios,
+      upgrade: _audioUpgrade(base, id.value),
     );
   } finally {
     yt.close();

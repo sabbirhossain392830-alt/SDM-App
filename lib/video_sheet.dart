@@ -17,6 +17,9 @@ class SheetChoice {
 
   /// true = size and type are already known, SDM does not test the link again.
   final bool known;
+
+  /// true = the file is fetched in pieces (byte ranges).
+  final bool ranged;
   const SheetChoice({
     required this.label,
     this.note = '',
@@ -27,6 +30,7 @@ class SheetChoice {
     this.audio = false,
     this.headers,
     this.known = true,
+    this.ranged = false,
   });
 }
 
@@ -37,12 +41,17 @@ class SheetData {
   final String? thumbnail;
   final List<SheetChoice> videos;
   final List<SheetChoice> audios;
+
+  /// A better list that may arrive later (it replaces the lists when it
+  /// comes). Null, or an empty video list, means the first lists stay.
+  final Future<SheetData?>? upgrade;
   const SheetData({
     required this.title,
     required this.byline,
     required this.thumbnail,
     required this.videos,
     required this.audios,
+    this.upgrade,
   });
 
   bool get isEmpty => videos.isEmpty && audios.isEmpty;
@@ -83,18 +92,42 @@ class _VideoSheet extends StatefulWidget {
 class _VideoSheetState extends State<_VideoSheet> {
   late Future<SheetData> _future = _start();
   SheetChoice? _selected;
+  List<SheetChoice> _videos = const [];
+  List<SheetChoice> _audios = const [];
 
   Future<SheetData> _start() async {
     final d = await widget.load();
     if (mounted) {
-      setState(() => _selected =
-          d.videos.isNotEmpty ? d.videos.first : (d.audios.isNotEmpty ? d.audios.first : null));
+      setState(() {
+        _videos = d.videos;
+        _audios = d.audios;
+        _selected = d.videos.isNotEmpty
+            ? d.videos.first
+            : (d.audios.isNotEmpty ? d.audios.first : null);
+      });
     }
+    d.upgrade?.then((u) {
+      if (!mounted || u == null || u.videos.isEmpty) return;
+      setState(() {
+        final was = _selected;
+        _videos = u.videos;
+        if (u.audios.isNotEmpty) _audios = u.audios;
+        SheetChoice? same;
+        for (final c in [..._videos, ..._audios]) {
+          if (was != null && c.label == was.label && c.audio == was.audio) {
+            same = c;
+          }
+        }
+        _selected = same ?? _videos.first;
+      });
+    }).catchError((_) {});
     return d;
   }
 
   void _retry() => setState(() {
         _selected = null;
+        _videos = const [];
+        _audios = const [];
         _future = _start();
       });
 
@@ -117,7 +150,8 @@ class _VideoSheetState extends State<_VideoSheet> {
               '${cleanFileName(d.title, '${widget.source.toLowerCase()}_video')}.${c.ext}',
           dirPath: folder,
           probe: c.known
-              ? ProbeResult(c.bytes > 0 ? c.bytes : -1, false, null, c.mime)
+              ? ProbeResult(c.bytes > 0 ? c.bytes : -1,
+                  c.ranged && c.bytes > 0, null, c.mime)
               : null,
           thumbUrl: d.thumbnail,
         );
@@ -298,10 +332,10 @@ class _VideoSheetState extends State<_VideoSheet> {
                       shrinkWrap: true,
                       padding: EdgeInsets.zero,
                       children: [
-                        if (d!.audios.isNotEmpty) _section('Music'),
-                        for (final c in d.audios) _row(c),
-                        if (d.videos.isNotEmpty) _section('Video'),
-                        for (final c in d.videos) _row(c),
+                        if (_audios.isNotEmpty) _section('Music'),
+                        for (final c in _audios) _row(c),
+                        if (_videos.isNotEmpty) _section('Video'),
+                        for (final c in _videos) _row(c),
                       ],
                     ),
                   ),
@@ -317,7 +351,7 @@ class _VideoSheetState extends State<_VideoSheet> {
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(26)),
                         ),
-                        onPressed: _selected == null ? null : () => _download(d),
+                        onPressed: _selected == null ? null : () => _download(d!),
                         child: const Text('Download',
                             style: TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w700)),
