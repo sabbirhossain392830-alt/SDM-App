@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../browser/browser_controller.dart';
 import '../browser/download_prompt.dart';
 import '../l10n.dart';
+import 'home_backdrop.dart';
 import 'search_page.dart';
 
 /// The start page of SDM: the title, the search box and the shortcuts. It is
@@ -102,7 +103,9 @@ class _HomeHeroState extends State<HomeHero> {
     final cs = Theme.of(context).colorScheme;
     final dark = cs.brightness == Brightness.dark;
     final accent = dark ? _gold : _blueDeep;
-    return Padding(
+    return Stack(clipBehavior: Clip.none, children: [
+      const Positioned(top: 0, left: 0, right: 0, child: HomeBackdrop()),
+      Padding(
       // a little above the middle of the screen
       padding: EdgeInsets.fromLTRB(
           18, MediaQuery.of(context).size.height * 0.25, 18, 10),
@@ -175,7 +178,8 @@ class _HomeHeroState extends State<HomeHero> {
           ),
         ),
       ]),
-    );
+    ),
+    ]);
   }
 
   /// Sites under the search box. Tap opens the site in the browser, long press
