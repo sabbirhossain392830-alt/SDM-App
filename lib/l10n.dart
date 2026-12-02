@@ -259,6 +259,7 @@ const Map<String, String> _bn = {
   'Extracting…': 'আনজিপ হচ্ছে…',
   'Extracted': 'আনজিপ হয়েছে',
   'Extracting': 'আনজিপ হচ্ছে',
+  'This will take a few moments': 'এতে কিছুক্ষণ সময় লাগবে',
   'Tap a video to play': 'ভিডিওতে ট্যাপ করে দেখুন',
   'files': 'টি ফাইল',
   'Could not extract': 'আনজিপ করা গেল না',
