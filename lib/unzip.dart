@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
@@ -90,13 +90,29 @@ Future<void> extractZip(String path, {String password = ''}) async {
   final ctx = rootNavigatorKey.currentContext;
   if (ctx == null) return;
   final out = _outFolder(path);
+  // progress = size written so far / size of the archive (video archives are
+  // mostly stored as they are, so this is close to the real figure)
+  final prog = ValueNotifier<double>(0);
+  final total = File(path).lengthSync().clamp(1, 1 << 62);
+  final poll = Timer.periodic(const Duration(milliseconds: 400), (_) {
+    try {
+      var done = 0;
+      final d = Directory(out);
+      if (d.existsSync()) {
+        for (final e in d.listSync(recursive: true)) {
+          if (e is File) done += e.lengthSync();
+        }
+      }
+      prog.value = (done / total).clamp(0.0, 0.97);
+    } catch (_) {}
+  });
   showDialog<void>(
     context: ctx,
     barrierDismissible: false,
     barrierColor: Colors.black54,
     builder: (_) => PopScope(
       canPop: false,
-      child: _ExtractingDialog(name: path.split('/').last),
+      child: _ExtractingDialog(name: path.split('/').last, progress: prog),
     ),
   );
   int? count;
@@ -112,6 +128,7 @@ Future<void> extractZip(String path, {String password = ''}) async {
   } catch (e) {
     err = e;
   }
+  poll.cancel();
   final c2 = rootNavigatorKey.currentContext;
   if (c2 == null) return;
   Navigator.of(c2, rootNavigator: true).pop(); // progress dialog
@@ -168,32 +185,11 @@ Future<void> extractZip(String path, {String password = ''}) async {
   }
 }
 
-/// Animated "Extracting…" card: the zip pulses and little files fly out of it.
-class _ExtractingDialog extends StatefulWidget {
+/// Plain dark card: Extracting "name", a short note and a real progress bar.
+class _ExtractingDialog extends StatelessWidget {
   final String name;
-  const _ExtractingDialog({required this.name});
-
-  @override
-  State<_ExtractingDialog> createState() => _ExtractingDialogState();
-}
-
-class _ExtractingDialogState extends State<_ExtractingDialog>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _a =
-      AnimationController(vsync: this, duration: const Duration(seconds: 2))
-        ..repeat();
-
-  @override
-  void dispose() {
-    _a.dispose();
-    return super.dispose();
-  }
-
-  static const _fly = [
-    (Icons.movie_rounded, Color(0xFFFF5252), -58.0, 0.0),
-    (Icons.music_note_rounded, Color(0xFF7C4DFF), 0.0, 0.33),
-    (Icons.image_rounded, Color(0xFF26A69A), 58.0, 0.66),
-  ];
+  final ValueListenable<double> progress;
+  const _ExtractingDialog({required this.name, required this.progress});
 
   @override
   Widget build(BuildContext context) {
@@ -203,86 +199,29 @@ class _ExtractingDialogState extends State<_ExtractingDialog>
         color: cs.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(28),
         child: Container(
-          width: 290,
-          padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
+          width: 320,
+          padding: const EdgeInsets.fromLTRB(26, 26, 26, 28),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(
-              height: 120,
-              width: 200,
-              child: AnimatedBuilder(
-                animation: _a,
-                builder: (_, __) {
-                  final t = _a.value;
-                  final pulse = 1 + 0.06 * math.sin(t * 2 * math.pi);
-                  return Stack(alignment: Alignment.bottomCenter, children: [
-                    for (final f in _fly)
-                      () {
-                        final p = ((t - f.$4) % 1.0);
-                        final up = Curves.easeOut.transform(p);
-                        final op = p < 0.15
-                            ? p / 0.15
-                            : (p > 0.7 ? (1 - p) / 0.3 : 1.0);
-                        return Positioned(
-                          bottom: 36 + up * 62,
-                          left: 100 - 15 + f.$3 * up,
-                          child: Opacity(
-                            opacity: op.clamp(0.0, 1.0),
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                  color: f.$2.withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(9)),
-                              child: Icon(f.$1, color: f.$2, size: 19),
-                            ),
-                          ),
-                        );
-                      }(),
-                    Transform.scale(
-                      scale: pulse,
-                      child: Container(
-                        width: 74,
-                        height: 74,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                              colors: [Color(0xFF6FA3FF), Color(0xFF4A5BE0)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight),
-                          borderRadius: BorderRadius.circular(22),
-                          boxShadow: [
-                            BoxShadow(
-                                color: const Color(0xFF4A5BE0)
-                                    .withValues(alpha: 0.35),
-                                blurRadius: 18 + 8 * math.sin(t * 2 * math.pi))
-                          ],
-                        ),
-                        child: const Icon(Icons.folder_zip_rounded,
-                            color: Colors.white, size: 40),
-                      ),
-                    ),
-                  ]);
-                },
-              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('${tr('Extracting')} "$name"',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 21, height: 1.35)),
             ),
             const SizedBox(height: 14),
-            AnimatedBuilder(
-              animation: _a,
-              builder: (_, __) {
-                final dots = '.' * (1 + (_a.value * 3).floor() % 3);
-                return Text('${tr('Extracting').replaceAll('…', '')}$dots',
-                    style: const TextStyle(
-                        fontSize: 19, fontWeight: FontWeight.w700));
-              },
+            Align(
+              alignment: Alignment.centerLeft,
+              child: T('This will take a few moments',
+                  style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
             ),
-            const SizedBox(height: 6),
-            Text(widget.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-            const SizedBox(height: 18),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: const LinearProgressIndicator(minHeight: 6),
+            const SizedBox(height: 22),
+            ValueListenableBuilder<double>(
+              valueListenable: progress,
+              builder: (_, v, __) => ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: v, minHeight: 5),
+              ),
             ),
           ]),
         ),
