@@ -104,17 +104,16 @@ Future<({String title, String author})?> _oembed(String link) async {
 // YouTube's "Quest VR" player gives audio-only links that need no sign-in
 // token, but they work only when the download says it is the same player
 // (same name and version as in the request). So the request is made here.
-const _vrVersion = '1.65.10';
-const _vrUa = 'com.google.android.apps.youtube.vr.oculus/$_vrVersion '
+String _vrUa(String v) => 'com.google.android.apps.youtube.vr.oculus/$v '
     '(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
 
 /// Reads up to [len] bytes from [from] and gives the HTTP status (-1 = failed)
 /// and how many bytes came.
-Future<(int, int)> _readRange(String url, int from, int len) async {
+Future<(int, int)> _readRange(String url, String ua, int from, int len) async {
   final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
-    req.headers.set('User-Agent', _vrUa);
+    req.headers.set('User-Agent', ua);
     req.headers.set('Range', 'bytes=$from-${from + len - 1}');
     final res = await req.close().timeout(const Duration(seconds: 10));
     var n = 0;
@@ -129,9 +128,9 @@ Future<(int, int)> _readRange(String url, int from, int len) async {
   }
 }
 
-/// The real audio-only file (M4A). Returned only if a test shows that the
-/// start, the middle and the end of it can all be read; otherwise null.
-Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
+/// One player request. Gives the answer as a map, or null.
+Future<Map<String, dynamic>?> _player(
+    String videoId, String version, String? visitor, List<String> why) async {
   final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await c
@@ -139,14 +138,15 @@ Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
         .timeout(const Duration(seconds: 10));
     req.headers
       ..set('Content-Type', 'application/json')
-      ..set('User-Agent', _vrUa)
+      ..set('User-Agent', _vrUa(version))
       ..set('X-YouTube-Client-Name', '28')
-      ..set('X-YouTube-Client-Version', _vrVersion);
+      ..set('X-YouTube-Client-Version', version);
+    if (visitor != null) req.headers.set('X-Goog-Visitor-Id', visitor);
     req.add(utf8.encode(jsonEncode({
       'context': {
         'client': {
           'clientName': 'ANDROID_VR',
-          'clientVersion': _vrVersion,
+          'clientVersion': version,
           'deviceMake': 'Oculus',
           'deviceModel': 'Quest 3',
           'osName': 'Android',
@@ -154,6 +154,7 @@ Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
           'androidSdkVersion': 32,
           'hl': 'en',
           'gl': 'US',
+          if (visitor != null) 'visitorData': visitor,
         }
       },
       'videoId': videoId,
@@ -165,59 +166,86 @@ Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
         .transform(utf8.decoder)
         .join()
         .timeout(const Duration(seconds: 12));
-    why.add('player ${res.statusCode}');
-    if (res.statusCode != 200) return null;
-    final j = jsonDecode(body) as Map<String, dynamic>;
-    why.add('status ${j['playabilityStatus']?['status']}');
-    final fmts = ((j['streamingData']?['adaptiveFormats']) as List?) ?? const [];
-    Map<String, dynamic>? best;
-    for (final f in fmts.whereType<Map<String, dynamic>>()) {
-      final mime = (f['mimeType'] as String?) ?? '';
-      if (!mime.startsWith('audio/mp4') || f['url'] is! String) continue;
-      if (best == null ||
-          ((f['bitrate'] as num?) ?? 0) > ((best['bitrate'] as num?) ?? 0)) {
-        best = f;
-      }
+    if (res.statusCode != 200) {
+      why.add('v$version player ${res.statusCode}');
+      return null;
     }
-    final withUrl = fmts
-        .whereType<Map<String, dynamic>>()
-        .where((f) => ((f['mimeType'] as String?) ?? '').startsWith('audio/') && f['url'] is String)
-        .length;
-    why.add('audio links $withUrl/${fmts.length}');
-    if (best == null) return null;
-    final url = best['url'] as String;
-    final size = int.tryParse('${best['contentLength']}') ?? 0;
-    why.add('size $size');
-    if (size < 100000) return null;
-
-    // the test: start, middle and end must all be readable
-    const probe = 200000;
-    final r = await Future.wait([
-      _readRange(url, 0, probe),
-      _readRange(url, size ~/ 2, probe),
-      _readRange(url, size - probe, probe),
-    ]);
-    why.add('test ${r.map((x) => '${x.$1}/${x.$2 ~/ 1000}k').join(' ')}');
-    for (final x in r) {
-      if (!(x.$1 == 200 || x.$1 == 206) || x.$2 < probe ~/ 2) return null;
-    }
-    return SheetChoice(
-      label: 'Audio',
-      note: 'M4A',
-      url: url,
-      bytes: size,
-      ext: 'm4a',
-      mime: 'audio/mp4',
-      audio: true,
-      headers: {'User-Agent': _vrUa},
-      ranged: true,
-    );
+    return jsonDecode(body) as Map<String, dynamic>;
   } catch (e) {
-    why.add('error ${e.toString().split('\n').first}');
+    why.add('v$version error ${e.toString().split('\n').first}');
     return null;
   } finally {
     c.close(force: true);
   }
+}
+
+/// The real audio-only file (M4A). Returned only if a test shows that the
+/// start, the middle and the end of it can all be read; otherwise null.
+Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
+  for (final version in ['1.65.10', '1.62.27']) {
+    try {
+      var j = await _player(videoId, version, null, why);
+      if (j == null) continue;
+      var st = '${j['playabilityStatus']?['status']}';
+      if (st != 'OK') {
+        // sign-in asked: ask again with the visitor id from this answer
+        final visitor = j['responseContext']?['visitorData'];
+        if (visitor is String && visitor.isNotEmpty) {
+          final j2 = await _player(videoId, version, visitor, why);
+          if (j2 != null) {
+            j = j2;
+            st = '${j['playabilityStatus']?['status']}';
+          }
+        }
+      }
+      final fmts = ((j['streamingData']?['adaptiveFormats']) as List?) ?? const [];
+      final ua = _vrUa(version);
+      Map<String, dynamic>? best;
+      var withUrl = 0;
+      for (final f in fmts.whereType<Map<String, dynamic>>()) {
+        final mime = (f['mimeType'] as String?) ?? '';
+        if (!mime.startsWith('audio/mp4') || f['url'] is! String) continue;
+        withUrl++;
+        if (best == null ||
+            ((f['bitrate'] as num?) ?? 0) > ((best['bitrate'] as num?) ?? 0)) {
+          best = f;
+        }
+      }
+      why.add('v$version $st links $withUrl/${fmts.length}');
+      if (best == null) continue;
+      final url = best['url'] as String;
+      final size = int.tryParse('${best['contentLength']}') ?? 0;
+      if (size < 100000) continue;
+
+      // the test: start, middle and end must all be readable
+      const probe = 200000;
+      final r = await Future.wait([
+        _readRange(url, ua, 0, probe),
+        _readRange(url, ua, size ~/ 2, probe),
+        _readRange(url, ua, size - probe, probe),
+      ]);
+      why.add('test ${r.map((x) => '${x.$1}/${x.$2 ~/ 1000}k').join(' ')}');
+      var ok = true;
+      for (final x in r) {
+        if (!(x.$1 == 200 || x.$1 == 206) || x.$2 < probe ~/ 2) ok = false;
+      }
+      if (!ok) continue;
+      return SheetChoice(
+        label: 'Audio',
+        note: 'M4A',
+        url: url,
+        bytes: size,
+        ext: 'm4a',
+        mime: 'audio/mp4',
+        audio: true,
+        headers: {'User-Agent': ua},
+        ranged: true,
+      );
+    } catch (e) {
+      why.add('error ${e.toString().split('\n').first}');
+    }
+  }
+  return null;
 }
 
 /// Swaps the "sound of a small video" for the real audio file when the real
