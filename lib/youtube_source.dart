@@ -239,25 +239,49 @@ Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
       String show(List<(int, int)> r) =>
           r.map((x) => '${x.$1}/${x.$2 ~/ 1000}k').join(' ');
 
-      Future<List<(int, int)>> run(bool prm) => Future.wait([
-            _readRange(url, ua, 0, probe, byParam: prm),
-            _readRange(url, ua, size ~/ 2, probe, byParam: prm),
-            _readRange(url, ua, size - probe, probe, byParam: prm),
+      // the same link without its "n" part (the speed-limit code that needs
+      // YouTube's own script to be worked out)
+      final plainUri = Uri.parse(url);
+      final noN = plainUri.replace(queryParameters: {
+        for (final e in plainUri.queryParameters.entries)
+          if (e.key != 'n') e.key: e.value,
+      }).toString();
+
+      Future<List<(int, int)>> run(bool prm, String u) => Future.wait([
+            _readRange(u, ua, 0, probe, byParam: prm),
+            _readRange(u, ua, size ~/ 2, probe, byParam: prm),
+            _readRange(u, ua, size - probe, probe, byParam: prm),
           ]);
 
-      final viaHeader = await run(false);
-      why.add('header ${show(viaHeader)}');
       var byParam = false;
+      var useUrl = url;
+      final viaHeader = await run(false, url);
+      why.add('header ${show(viaHeader)}');
       if (!passed(viaHeader)) {
-        final viaParam = await run(true);
+        final viaParam = await run(true, url);
         why.add('param ${show(viaParam)}');
-        if (!passed(viaParam)) continue;
-        byParam = true;
+        if (passed(viaParam)) {
+          byParam = true;
+        } else if (noN != url) {
+          final h2 = await run(false, noN);
+          why.add('no-n header ${show(h2)}');
+          if (passed(h2)) {
+            useUrl = noN;
+          } else {
+            final p2 = await run(true, noN);
+            why.add('no-n param ${show(p2)}');
+            if (!passed(p2)) continue;
+            useUrl = noN;
+            byParam = true;
+          }
+        } else {
+          continue;
+        }
       }
       return SheetChoice(
         label: 'Audio',
         note: 'M4A',
-        url: url,
+        url: useUrl,
         bytes: size,
         ext: 'm4a',
         mime: 'audio/mp4',
