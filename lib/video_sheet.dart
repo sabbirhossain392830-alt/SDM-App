@@ -20,6 +20,10 @@ class SheetChoice {
 
   /// true = the file is fetched in pieces (byte ranges).
   final bool ranged;
+
+  /// Not null = yt-dlp downloads it (this is its format choice); [url] is then
+  /// the page link.
+  final String? ytdlp;
   const SheetChoice({
     required this.label,
     this.note = '',
@@ -31,6 +35,7 @@ class SheetChoice {
     this.headers,
     this.known = true,
     this.ranged = false,
+    this.ytdlp,
   });
 }
 
@@ -153,7 +158,17 @@ class _VideoSheetState extends State<_VideoSheet> {
     final dir = c.audio
         ? '/storage/emulated/0/Music/SDM'
         : '/storage/emulated/0/Movies/SDM';
-    Future<void> add(String? folder) => DownloadManager.instance.addUrl(
+    final name =
+        '${cleanFileName(d.title, '${widget.source.toLowerCase()}_video')}.${c.ext}';
+    Future<void> add(String? folder) => c.ytdlp != null
+        ? DownloadManager.instance.addYtdlp(c.url,
+            fileName: name,
+            dirPath: folder,
+            selector: c.ytdlp!,
+            audio: c.audio,
+            bytes: c.bytes,
+            thumbUrl: d.thumbnail)
+        : DownloadManager.instance.addUrl(
           c.url,
           headers: c.headers,
           suggestedName:

@@ -6,6 +6,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'download_manager.dart' show kRangeParamKey;
 import 'video_sheet.dart';
+import 'ytdlp_bridge.dart';
 
 /// True for a YouTube page link (youtube.com, youtu.be, ...).
 bool isYoutubeLink(String url) {
@@ -402,6 +403,24 @@ Future<SheetData> _load(String link) async {
       // the package found nothing: use the tested direct links
       final d = await directF;
       if (d.videos.isEmpty) {
+        // last way: yt-dlp (it updates itself, so it follows YouTube's changes)
+        String ytErr = '';
+        try {
+          final i = await YtDlp.info(link);
+          if (i.videos.isNotEmpty || i.audios.isNotEmpty) {
+            return SheetData(
+              title: video?.title ?? alt?.title ?? i.title,
+              byline: video?.author ?? alt?.author ?? i.uploader,
+              thumbnail: _previewThumb(link) ?? i.thumbnail,
+              videos: i.videos,
+              audios: i.audios,
+            );
+          }
+          ytErr = 'no ready files';
+        } catch (e) {
+          ytErr = e.toString().split('\n').first;
+        }
+        d.why.add('yt-dlp: $ytErr');
         throw SheetError('YouTube gave no downloadable file for this video '
             'right now. YouTube changes its rules often; try again later.\n\n'
             'Details: ${[...d.why, if (pkgError != null) 'package: ${pkgError.toString().split('\n').first}'].join(' | ')}');

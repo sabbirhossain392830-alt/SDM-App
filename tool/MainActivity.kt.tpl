@@ -28,6 +28,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import io.flutter.plugins.GeneratedPluginRegistrant
 
 /**
@@ -152,6 +154,21 @@ class MainActivity : FlutterActivity() {
         java.io.FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
         android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), null, null)
         return true
+    }
+
+    // ---- yt-dlp (video sites): started once, the first time it is needed
+    private var ytReady = false
+
+    private fun ytInit(ctx: Context) {
+        synchronized(this) {
+            if (ytReady) return
+            YoutubeDL.getInstance().init(ctx)
+            ytReady = true
+            // newest yt-dlp for the sites that changed meanwhile (best effort)
+            Thread {
+                try { YoutubeDL.getInstance().updateYoutubeDL(ctx) } catch (e: Throwable) {}
+            }.start()
+        }
     }
 
     private fun createEngine() {
@@ -541,6 +558,64 @@ class MainActivity : FlutterActivity() {
                 }
                 Handler(Looper.getMainLooper()).post { result.success(out) }
             }.start()
+        }
+
+        // yt-dlp: list of qualities ("info"), download with progress, cancel.
+        val yt = MethodChannel(messenger, "drom/ytdlp")
+        yt.setMethodCallHandler { call, result ->
+            val main = Handler(Looper.getMainLooper())
+            when (call.method) {
+                "info" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    Thread {
+                        try {
+                            ytInit(ctx)
+                            val req = YoutubeDLRequest(url)
+                            req.addOption("--dump-single-json")
+                            req.addOption("--no-playlist")
+                            req.addOption("--no-warnings")
+                            val r = YoutubeDL.getInstance().execute(req)
+                            val out = r.out
+                            main.post { result.success(out) }
+                        } catch (e: Throwable) {
+                            main.post { result.error("ytdlp", e.message ?: e.toString(), null) }
+                        }
+                    }.start()
+                }
+                "download" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    val url = call.argument<String>("url") ?: ""
+                    val args = call.argument<List<List<String>>>("args") ?: emptyList()
+                    Thread {
+                        try {
+                            ytInit(ctx)
+                            val req = YoutubeDLRequest(url)
+                            for (a in args) {
+                                if (a.size >= 2) req.addOption(a[0], a[1])
+                                else if (a.size == 1) req.addOption(a[0])
+                            }
+                            YoutubeDL.getInstance().execute(req, id) { progress, eta, _ ->
+                                main.post {
+                                    yt.invokeMethod("progress", mapOf(
+                                        "id" to id,
+                                        "p" to progress.toDouble(),
+                                        "eta" to eta.toLong()))
+                                }
+                            }
+                            main.post { result.success(true) }
+                        } catch (e: Throwable) {
+                            main.post { result.error("ytdlp", e.message ?: e.toString(), null) }
+                        }
+                    }.start()
+                }
+                "cancel" -> {
+                    try {
+                        YoutubeDL.getInstance().destroyProcessById(call.argument<String>("id") ?: "")
+                    } catch (e: Throwable) {}
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
         }
 
         // Thumbnails and length of videos / songs, made by Android itself.

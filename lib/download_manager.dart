@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'hls.dart';
 import 'media_thumb.dart';
+import 'ytdlp_bridge.dart';
 import 'models.dart';
 
 /// Pieces of a download started by an older version (no marker file).
@@ -695,6 +696,44 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  /// A video that yt-dlp downloads (and joins picture + sound for) by itself.
+  /// [pageUrl] is the page link, [selector] yt-dlp's choice of quality.
+  Future<DownloadItem> addYtdlp(String pageUrl,
+      {required String fileName,
+      String? dirPath,
+      required String selector,
+      required bool audio,
+      int bytes = -1,
+      String? thumbUrl}) async {
+    var dir = (dirPath != null && dirPath.isNotEmpty)
+        ? dirPath
+        : sortedDir(await preferredDir(), fileName);
+    try {
+      await Directory(dir).create(recursive: true);
+    } catch (_) {
+      if (dirPath != null && dirPath.isNotEmpty) {
+        throw 'Cannot save to this folder. Please choose another one.';
+      }
+      dir = await preferredDir();
+    }
+    final item = DownloadItem(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      url: pageUrl,
+      fileName: _uniqueName(dir, _sanitize(fileName)),
+      dirPath: dir,
+      total: bytes > 0 ? bytes : -1,
+      headers: {kYtdlpKey: selector, if (audio) kYtdlpAudioKey: '1'},
+    );
+    items.insert(0, item);
+    await _save();
+    notifyListeners();
+    start(item);
+    if (thumbUrl != null && thumbUrl.startsWith('http')) {
+      _saveThumb(item, thumbUrl);
+    }
+    return item;
+  }
+
   // ------------------------------------------------------------- control
 
   void start(DownloadItem item) {
@@ -1039,8 +1078,64 @@ class DownloadManager extends ChangeNotifier {
 
   // ------------------------------------------------------------- engine
 
+  /// yt-dlp does the whole job; progress comes back as a percentage.
+  Future<void> _ytdlpRun(DownloadItem item, _Run run) async {
+    final audio = item.headers.containsKey(kYtdlpAudioKey);
+    final sel = item.headers[kYtdlpKey] ?? 'b';
+    final base = item.fileName.replaceFirst(RegExp(r'\.[^.]+$'), '');
+    final args = <List<String>>[
+      ['--no-playlist'],
+      ['--no-mtime'],
+      ['--newline'],
+      ['-f', sel], // one ready file (no joining: this build has no ffmpeg)
+      ['-o', '${item.dirPath}/$base.%(ext)s'],
+    ];
+    const phases = 1;
+    var phase = 0;
+    var lastP = 0.0;
+    var lastAt = DateTime.now().millisecondsSinceEpoch;
+    var lastBytes = 0;
+    if (item.total <= 0) item.total = 1000; // only a scale for the bar
+    item.downloaded = 0;
+    run.token.whenCancel.then((_) => YtDlp.cancel(item.id));
+    await YtDlp.download(item.id, item.url, args, (p) {
+      if (p < lastP - 30 && phase < phases - 1) phase++; // next part began
+      lastP = p;
+      final overall = ((phase + p / 100) / phases).clamp(0.0, 0.99);
+      final b = (item.total * overall).round();
+      if (b > item.downloaded) item.downloaded = b;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - lastAt >= 1000) {
+        item.speed = (item.downloaded - lastBytes) * 1000 / (now - lastAt);
+        lastAt = now;
+        lastBytes = item.downloaded;
+      }
+      notifyListeners();
+    });
+    // the finished file (yt-dlp may pick another extension)
+    if (!await File(item.savePath).exists()) {
+      final found = Directory(item.dirPath)
+          .listSync()
+          .whereType<File>()
+          .map((f) => f.path.substring(f.path.lastIndexOf('/') + 1))
+          .where((n) => n.startsWith('$base.') && !n.endsWith('.part'))
+          .toList();
+      if (found.isEmpty) throw 'The file was not saved';
+      item.fileName = found.first;
+    }
+    item.total = await File(item.savePath).length();
+    item.downloaded = item.total;
+  }
+
   Future<void> _execute(DownloadItem item, _Run run) async {
     try {
+      if (item.headers.containsKey(kYtdlpKey)) {
+        await _ytdlpRun(item, run);
+        item.status = DlStatus.completed;
+        item.speed = 0;
+        MediaMeta.scan(item.savePath);
+        return;
+      }
       // Re-probe if metadata is unknown
       if (!item.hls && item.total <= 0) {
         final p = await inspect(item.url, headers: item.headers);

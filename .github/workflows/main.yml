@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, ytdlp-lite]
   workflow_dispatch:
 
 # needed to publish the APK as a GitHub Release (the app's "Check for update" reads it)
@@ -87,6 +87,11 @@ jobs:
       - name: Add archive libraries
         run: python3 tool/patch_archive.py
 
+      # yt-dlp (720p/1080p, real audio, Facebook): only built on the ytdlp branch
+      - name: Add yt-dlp library
+        if: github.ref == 'refs/heads/ytdlp-lite'
+        run: python3 tool/patch_ytdlp.py
+
       - run: flutter pub get
 
       - name: Generate launcher icons
@@ -169,7 +174,15 @@ jobs:
           git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notes.txt
           EXTRA=""
           if [ -f patches/DROM.sha256 ]; then EXTRA="$(ls patches/*)"; fi
-          gh release create "build-${{ github.run_number }}" SDM.apk $EXTRA \
-            --title "SDM ${{ steps.ver.outputs.version }} (build ${{ github.run_number }})" \
-            --notes-file notes.txt \
-            --latest
+          if [ "${{ github.ref }}" = "refs/heads/ytdlp-lite" ]; then
+            # test build: a pre-release, never offered as the app update
+            gh release create "ytdlp-build-${{ github.run_number }}" SDM.apk \
+              --title "SDM yt-dlp test (build ${{ github.run_number }})" \
+              --notes-file notes.txt \
+              --prerelease
+          else
+            gh release create "build-${{ github.run_number }}" SDM.apk $EXTRA \
+              --title "SDM ${{ steps.ver.outputs.version }} (build ${{ github.run_number }})" \
+              --notes-file notes.txt \
+              --latest
+          fi

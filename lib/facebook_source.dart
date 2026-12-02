@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'package:flutter/material.dart';
 
 import 'video_sheet.dart';
+import 'ytdlp_bridge.dart';
 
 /// True for a Facebook link that points at a video / reel (not a plain page).
 bool isFacebookVideoLink(String url) {
@@ -187,12 +188,21 @@ Future<SheetData> _load(String link) async {
     file('Audio', soundSource, sd != null ? sdSize : hdSize, audio: true),
   ];
 
-  return SheetData(
+  final base = SheetData(
     title: _unescapeHtml(title).trim(),
     byline: '',
     thumbnail: thumb,
     videos: videos,
     audios: audios,
+  );
+  // yt-dlp may find an HD file the page did not show
+  return SheetData(
+    title: base.title,
+    byline: base.byline,
+    thumbnail: base.thumbnail,
+    videos: base.videos,
+    audios: base.audios,
+    upgrade: ytdlpUpgrade(link, base, above: (hd != null && !hdSame) ? 700 : 400),
   );
 }
 
