@@ -131,7 +131,7 @@ Future<(int, int)> _readRange(String url, int from, int len) async {
 
 /// The real audio-only file (M4A). Returned only if a test shows that the
 /// start, the middle and the end of it can all be read; otherwise null.
-Future<SheetChoice?> _realAudio(String videoId) async {
+Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
   final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await c
@@ -165,8 +165,10 @@ Future<SheetChoice?> _realAudio(String videoId) async {
         .transform(utf8.decoder)
         .join()
         .timeout(const Duration(seconds: 12));
+    why.add('player ${res.statusCode}');
     if (res.statusCode != 200) return null;
     final j = jsonDecode(body) as Map<String, dynamic>;
+    why.add('status ${j['playabilityStatus']?['status']}');
     final fmts = ((j['streamingData']?['adaptiveFormats']) as List?) ?? const [];
     Map<String, dynamic>? best;
     for (final f in fmts.whereType<Map<String, dynamic>>()) {
@@ -177,9 +179,15 @@ Future<SheetChoice?> _realAudio(String videoId) async {
         best = f;
       }
     }
+    final withUrl = fmts
+        .whereType<Map<String, dynamic>>()
+        .where((f) => ((f['mimeType'] as String?) ?? '').startsWith('audio/') && f['url'] is String)
+        .length;
+    why.add('audio links $withUrl/${fmts.length}');
     if (best == null) return null;
     final url = best['url'] as String;
     final size = int.tryParse('${best['contentLength']}') ?? 0;
+    why.add('size $size');
     if (size < 100000) return null;
 
     // the test: start, middle and end must all be readable
@@ -189,6 +197,7 @@ Future<SheetChoice?> _realAudio(String videoId) async {
       _readRange(url, size ~/ 2, probe),
       _readRange(url, size - probe, probe),
     ]);
+    why.add('test ${r.map((x) => '${x.$1}/${x.$2 ~/ 1000}k').join(' ')}');
     for (final x in r) {
       if (!(x.$1 == 200 || x.$1 == 206) || x.$2 < probe ~/ 2) return null;
     }
@@ -203,7 +212,8 @@ Future<SheetChoice?> _realAudio(String videoId) async {
       headers: {'User-Agent': _vrUa},
       ranged: true,
     );
-  } catch (_) {
+  } catch (e) {
+    why.add('error ${e.toString().split('\n').first}');
     return null;
   } finally {
     c.close(force: true);
@@ -213,8 +223,19 @@ Future<SheetChoice?> _realAudio(String videoId) async {
 /// Swaps the "sound of a small video" for the real audio file when the real
 /// one passes its test. Never throws.
 Future<SheetData?> _audioUpgrade(SheetData base, String videoId) async {
-  final a = await _realAudio(videoId);
-  if (a == null) return null;
+  final why = <String>[];
+  final a = await _realAudio(videoId, why);
+  if (a == null) {
+    // nothing better found: the reason is shown in small print
+    return SheetData(
+      title: base.title,
+      byline: base.byline,
+      thumbnail: base.thumbnail,
+      videos: const [],
+      audios: const [],
+      note: 'Audio check: ${why.join(' | ')}',
+    );
+  }
   return SheetData(
     title: base.title,
     byline: base.byline,

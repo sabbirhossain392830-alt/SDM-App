@@ -45,6 +45,9 @@ class SheetData {
   /// A better list that may arrive later (it replaces the lists when it
   /// comes). Null, or an empty video list, means the first lists stay.
   final Future<SheetData?>? upgrade;
+
+  /// Small print under the list (why something is not offered).
+  final String note;
   const SheetData({
     required this.title,
     required this.byline,
@@ -52,6 +55,7 @@ class SheetData {
     required this.videos,
     required this.audios,
     this.upgrade,
+    this.note = '',
   });
 
   bool get isEmpty => videos.isEmpty && audios.isEmpty;
@@ -94,6 +98,7 @@ class _VideoSheetState extends State<_VideoSheet> {
   SheetChoice? _selected;
   List<SheetChoice> _videos = const [];
   List<SheetChoice> _audios = const [];
+  String _note = '';
 
   Future<SheetData> _start() async {
     final d = await widget.load();
@@ -107,7 +112,11 @@ class _VideoSheetState extends State<_VideoSheet> {
       });
     }
     d.upgrade?.then((u) {
-      if (!mounted || u == null || u.videos.isEmpty) return;
+      if (!mounted || u == null) return;
+      if (u.videos.isEmpty) {
+        if (u.note.isNotEmpty) setState(() => _note = u.note);
+        return;
+      }
       setState(() {
         final was = _selected;
         _videos = u.videos;
@@ -128,6 +137,7 @@ class _VideoSheetState extends State<_VideoSheet> {
         _selected = null;
         _videos = const [];
         _audios = const [];
+        _note = '';
         _future = _start();
       });
 
@@ -339,6 +349,12 @@ class _VideoSheetState extends State<_VideoSheet> {
                       ],
                     ),
                   ),
+                  if (_note.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: Text(_note,
+                          style: Theme.of(context).textTheme.labelSmall),
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                     child: SizedBox(
