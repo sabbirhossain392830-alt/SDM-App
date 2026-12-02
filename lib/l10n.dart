@@ -258,6 +258,8 @@ const Map<String, String> _bn = {
   'Open with another app': 'অন্য অ্যাপে খুলুন',
   'Extracting…': 'আনজিপ হচ্ছে…',
   'Extracted': 'আনজিপ হয়েছে',
+  'Extracting': 'আনজিপ হচ্ছে',
+  'Tap a video to play': 'ভিডিওতে ট্যাপ করে দেখুন',
   'files': 'টি ফাইল',
   'Could not extract': 'আনজিপ করা গেল না',
   'The file may be damaged or protected by a password.': 'ফাইলটি নষ্ট হতে পারে, অথবা পাসওয়ার্ড দেওয়া আছে।',
