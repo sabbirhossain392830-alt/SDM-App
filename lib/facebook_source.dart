@@ -140,8 +140,15 @@ Future<SheetData> _load(String link) async {
   }
   if (hd == null && sd == null) {
     if (html == null && lastError != null) throw lastError;
-    throw StateError('This video is private or cannot be read. '
-        'Only public Facebook videos can be downloaded.');
+    final h = html ?? '';
+    if (h.contains('login_form') ||
+        h.contains('/login/') ||
+        h.contains('id="login')) {
+      throw const SheetError('This Facebook video is private or needs a '
+          'sign-in, so it cannot be downloaded. Only public videos work.');
+    }
+    throw const SheetError('No video file was found at this link. It may be a '
+        'photo or text post, a private video, or Facebook changed its page.');
   }
 
   final page = html ?? '';

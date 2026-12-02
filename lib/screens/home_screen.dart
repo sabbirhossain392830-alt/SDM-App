@@ -11,6 +11,8 @@ import '../theme.dart';
 import '../update_ui.dart';
 import '../updater.dart';
 import '../browser/browser_controller.dart';
+import '../facebook_source.dart';
+import '../youtube_source.dart';
 import 'app_settings_screen.dart';
 import 'home_hero.dart';
 import '../flow_widgets.dart';
@@ -234,6 +236,15 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (!mounted) return;
+    // YouTube / Facebook video links get the quality list
+    if (isYoutubeLink(u)) {
+      await showYoutubeSheet(context, u);
+      return;
+    }
+    if (isFacebookVideoLink(u)) {
+      await showFacebookSheet(context, u);
+      return;
+    }
     await showDownloadPrompt(context, DownloadRequest(url: u));
   }
 
@@ -900,7 +911,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (done && !selected && (isVideo || isAudio || isImage || isApk))
-                    MediaThumb(path: d.savePath, size: 72)
+                    MediaThumb(path: d.savePath, size: 72, coverFile: d.thumb)
                   else
                     Container(
                       width: done ? 56 : 44,

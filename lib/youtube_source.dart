@@ -76,7 +76,16 @@ Future<List<MuxedStreamInfo>> _muxed(YoutubeExplode yt, VideoId id) async {
 Future<SheetData> _load(String link) async {
   final yt = YoutubeExplode();
   try {
-    final id = VideoId(link);
+    final uri = Uri.tryParse(link);
+    final inList = uri != null && uri.queryParameters.containsKey('list');
+    final VideoId id;
+    try {
+      id = VideoId(link);
+    } catch (_) {
+      throw SheetError(inList
+          ? 'This is a playlist link. Open one video and share its link.'
+          : 'This YouTube link does not point to a video.');
+    }
     // title / channel and the stream list are asked at the same time
     final infoF = yt.videos.get(id).then<Video?>((v) => v).catchError((_) => null);
     final muxedF = _muxed(yt, id);
@@ -132,6 +141,7 @@ Future<SheetData> _load(String link) async {
       byline: [
         if (video != null && video.author.isNotEmpty) video.author,
         if (video != null) _fmtDuration(video.duration),
+        if (inList) 'only this video',
       ].where((e) => e.isNotEmpty).join('  ·  '),
       thumbnail: thumb,
       videos: videos,

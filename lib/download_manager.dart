@@ -603,7 +603,8 @@ class DownloadManager extends ChangeNotifier {
       {Map<String, String>? headers,
       String? suggestedName,
       String? dirPath,
-      ProbeResult? probe}) async {
+      ProbeResult? probe,
+      String? thumbUrl}) async {
     final url = rawUrl.trim();
     final uri = Uri.tryParse(url);
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
@@ -659,7 +660,39 @@ class DownloadManager extends ChangeNotifier {
     await _save();
     notifyListeners();
     start(item);
+    if (thumbUrl != null && thumbUrl.startsWith('http')) {
+      _saveThumb(item, thumbUrl); // not waited for
+    }
     return item;
+  }
+
+  /// Keeps the site's picture of a video / song next to the app's data, so the
+  /// list can show it later (best effort: a failure changes nothing).
+  Future<void> _saveThumb(DownloadItem item, String url) async {
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req =
+          await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return;
+      final bytes = <int>[];
+      await for (final part in res.timeout(const Duration(seconds: 15))) {
+        bytes.addAll(part);
+        if (bytes.length > 3 * 1024 * 1024) return; // not a thumbnail
+      }
+      if (bytes.length < 500) return;
+      final dir = Directory(
+          '${(await getApplicationSupportDirectory()).path}/site_thumbs');
+      await dir.create(recursive: true);
+      final f = File('${dir.path}/${item.id}.jpg');
+      await f.writeAsBytes(bytes);
+      item.thumb = f.path;
+      notifyListeners();
+      await _save();
+    } catch (_) {
+    } finally {
+      c.close(force: true);
+    }
   }
 
   // ------------------------------------------------------------- control

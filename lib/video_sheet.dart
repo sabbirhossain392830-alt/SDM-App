@@ -119,6 +119,7 @@ class _VideoSheetState extends State<_VideoSheet> {
           probe: c.known
               ? ProbeResult(c.bytes > 0 ? c.bytes : -1, false, null, c.mime)
               : null,
+          thumbUrl: d.thumbnail,
         );
     try {
       try {
@@ -333,8 +334,17 @@ class _VideoSheetState extends State<_VideoSheet> {
   }
 }
 
+/// A failure whose message is already written for the person.
+class SheetError implements Exception {
+  final String message;
+  const SheetError(this.message);
+  @override
+  String toString() => message;
+}
+
 /// A short, readable reason for a failure.
 String friendlyError(Object? e) {
+  if (e is SheetError) return e.message;
   final t = (e ?? '').toString().toLowerCase();
   if (t.contains('socket') ||
       t.contains('failed host') ||
@@ -347,7 +357,13 @@ String friendlyError(Object? e) {
       t.contains('deleted')) {
     return 'This video is private, deleted or not available in your country.';
   }
-  if (t.contains('age') || t.contains('sign in') || t.contains('login')) {
+  if (t.contains('purchase') || t.contains('rental')) {
+    return 'This video must be bought or rented on YouTube, so it cannot be '
+        'downloaded.';
+  }
+  if (RegExp(r'\bage\b|agerestrict|age.restrict').hasMatch(t) ||
+      t.contains('sign in') ||
+      t.contains('login')) {
     return 'This video needs a sign-in to play (age limit, members only or '
         'private), so it cannot be downloaded.';
   }

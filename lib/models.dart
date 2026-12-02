@@ -18,6 +18,9 @@ class DownloadItem {
   /// to notice that the file changed before a paused download is resumed.
   String? validator;
 
+  /// Picture of a video / song from its site (path of a saved image file).
+  String? thumb;
+
   // runtime only (not persisted)
   double speed = 0; // bytes/sec
 
@@ -35,6 +38,7 @@ class DownloadItem {
     this.status = DlStatus.queued,
     this.error,
     this.validator,
+    this.thumb,
   });
 
   String get savePath => '$dirPath/$fileName';
@@ -56,6 +60,7 @@ class DownloadItem {
         'status': status.name,
         'error': error,
         'validator': validator,
+        'thumb': thumb,
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> j) {
@@ -82,6 +87,7 @@ class DownloadItem {
       status: st,
       error: j['error'] as String?,
       validator: j['validator'] as String?,
+      thumb: j['thumb'] as String?,
     );
   }
 }

@@ -118,7 +118,11 @@ bool isImageName(String n) => FileKind.of(n).icon == Icons.image_outlined;
 class MediaThumb extends StatelessWidget {
   final String path;
   final double size;
-  const MediaThumb({super.key, required this.path, this.size = 72});
+
+  /// A picture saved from the site (used first for videos and songs).
+  final String? coverFile;
+  const MediaThumb(
+      {super.key, required this.path, this.size = 72, this.coverFile});
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +165,27 @@ class MediaThumb extends StatelessWidget {
       );
     }
     if (!video && !audio) return icon();
+    final cover = coverFile;
+    if (cover != null && File(cover).existsSync()) {
+      return framed(Stack(fit: StackFit.expand, children: [
+        Image.file(File(cover),
+            fit: BoxFit.cover,
+            cacheWidth: (size * 3).round(),
+            errorBuilder: (_, __, ___) => icon()),
+        if (video)
+          Align(
+            alignment: Alignment.bottomRight,
+            child: Container(
+              margin: const EdgeInsets.all(4),
+              padding: const EdgeInsets.all(2),
+              decoration: const BoxDecoration(
+                  color: Colors.black54, shape: BoxShape.circle),
+              child: const Icon(Icons.play_arrow_rounded,
+                  color: Colors.white, size: 16),
+            ),
+          ),
+      ]));
+    }
     return FutureBuilder<MediaInfo?>(
       future: MediaMeta.of(path, audio: audio),
       builder: (_, snap) {
