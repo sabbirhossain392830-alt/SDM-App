@@ -115,14 +115,14 @@ jobs:
           echo "App version: $V"
 
       # build number = run number, so the app can tell which build is newer
-      # 32-bit and 64-bit phones in one APK (so one update file fits everyone);
-      # x86 is left out: it is only emulators, and it was a third of the size.
+      # 64-bit phones only (nearly every phone since 2017): one ABI makes the
+      # APK about half the size. 32-bit phones can no longer install it.
       - name: Build APK
         run: >
           flutter build apk --release
           --build-name=${{ steps.ver.outputs.version }}
           --build-number=${{ github.run_number }}
-          --target-platform android-arm,android-arm64
+          --target-platform android-arm64
           --split-debug-info=build/symbols
 
       - name: Report APK size and minimum Android
