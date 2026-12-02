@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../browser/browser_controller.dart';
 import '../l10n.dart';
@@ -8,6 +9,7 @@ import '../l10n.dart';
 /// Opens the full-screen search page, sliding up from the bottom.
 Future<void> openSearchPage(
   BuildContext context, {
+  required String heroTag,
   String initial = '',
   required Future<void> Function(String text) onGo,
   required void Function(String url) onSite,
@@ -19,6 +21,7 @@ Future<void> openSearchPage(
     transitionDuration: const Duration(milliseconds: 380),
     reverseTransitionDuration: const Duration(milliseconds: 260),
     pageBuilder: (_, __, ___) => SearchPage(
+      heroTag: heroTag,
       initial: initial,
       onGo: onGo,
       onSite: onSite,
@@ -30,16 +33,13 @@ Future<void> openSearchPage(
           parent: anim,
           curve: Curves.easeOutCubic,
           reverseCurve: Curves.easeInCubic);
-      return SlideTransition(
-        position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
-            .animate(curved),
-        child: FadeTransition(opacity: curved, child: child),
-      );
+      return FadeTransition(opacity: curved, child: child);
     },
   ));
 }
 
 class SearchPage extends StatefulWidget {
+  final String heroTag;
   final String initial;
   final Future<void> Function(String text) onGo;
   final void Function(String url) onSite;
@@ -47,6 +47,7 @@ class SearchPage extends StatefulWidget {
   final void Function(Shortcut) onRemove;
   const SearchPage({
     super.key,
+    required this.heroTag,
     required this.initial,
     required this.onGo,
     required this.onSite,
@@ -63,11 +64,26 @@ class _SearchPageState extends State<SearchPage> {
       TextEditingController(text: widget.initial);
   final _b = BrowserController.instance;
 
-  static const _hot = ['Top hits', 'Taylor Swift', 'BTS', 'Blackpink'];
+  List<String> _recent = [];
+
+  Future<void> _loadRecent() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (mounted) setState(() => _recent = p.getStringList('recent_searches') ?? []);
+    } catch (_) {}
+  }
+
+  Future<void> _saveRecent() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList('recent_searches', _recent);
+    } catch (_) {}
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadRecent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final s in _b.shortcuts) {
         _b.ensureIcon(s.url);
@@ -85,6 +101,9 @@ class _SearchPageState extends State<SearchPage> {
     final t = text.trim();
     if (t.isEmpty) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    _recent = [t, ..._recent.where((e) => e != t)].take(10).toList();
+    await _saveRecent();
+    if (!mounted) return;
     Navigator.of(context).pop();
     await widget.onGo(t);
   }
@@ -212,7 +231,36 @@ class _SearchPageState extends State<SearchPage> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                Container(
+                Hero(
+                  tag: widget.heroTag,
+                  flightShuttleBuilder: (_, anim, __, ___, ____) =>
+                      AnimatedBuilder(
+                    animation: anim,
+                    builder: (_, __) => Material(
+                      type: MaterialType.transparency,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Color.lerp(
+                              cs.surface,
+                              cs.onSurface.withValues(alpha: dark ? 0.1 : 0.06),
+                              anim.value),
+                          borderRadius:
+                              BorderRadius.circular(32 - 18 * anim.value),
+                          border: Border.all(
+                              color: cs.outlineVariant
+                                  .withValues(alpha: 1 - anim.value)),
+                        ),
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: Text(tr('Search to download'),
+                            style: TextStyle(
+                                fontSize: 16, color: cs.onSurfaceVariant)),
+                      ),
+                    ),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Container(
                   height: 58,
                   decoration: BoxDecoration(
                     color: cs.onSurface.withValues(alpha: dark ? 0.1 : 0.06),
@@ -252,24 +300,41 @@ class _SearchPageState extends State<SearchPage> {
                     ),
                   ]),
                 ),
-                const SizedBox(height: 28),
-                T('Hot searches',
-                    style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
-                const SizedBox(height: 14),
-                Wrap(spacing: 10, runSpacing: 10, children: [
-                  for (final h in _hot)
-                    ActionChip(
-                      label: Text(h == 'Top hits' ? tr(h) : h,
-                          style: const TextStyle(fontSize: 15)),
-                      shape: const StadiumBorder(),
-                      side: BorderSide.none,
-                      backgroundColor:
-                          cs.onSurface.withValues(alpha: dark ? 0.1 : 0.06),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      onPressed: () => _go(h),
+                  ),
+                ),
+                if (_recent.isNotEmpty) ...[
+                  const SizedBox(height: 26),
+                  Row(children: [
+                    Expanded(
+                      child: T('Recent searches',
+                          style: TextStyle(
+                              fontSize: 15, color: cs.onSurfaceVariant)),
                     ),
-                ]),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.delete_outline_rounded,
+                          color: cs.onSurfaceVariant),
+                      onPressed: () {
+                        setState(() => _recent = []);
+                        _saveRecent();
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 10, runSpacing: 10, children: [
+                    for (final h in _recent)
+                      ActionChip(
+                        label: Text(h, style: const TextStyle(fontSize: 15)),
+                        shape: const StadiumBorder(),
+                        side: BorderSide.none,
+                        backgroundColor:
+                            cs.onSurface.withValues(alpha: dark ? 0.1 : 0.06),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        onPressed: () => _go(h),
+                      ),
+                  ]),
+                ],
                 const SizedBox(height: 30),
                 T('View sites',
                     style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),

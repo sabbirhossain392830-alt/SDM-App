@@ -24,6 +24,7 @@ class HomeHero extends StatefulWidget {
 
 class _HomeHeroState extends State<HomeHero> {
   final TextEditingController _search = TextEditingController();
+  late final String _heroTag = 'sdm_search_${identityHashCode(this)}';
 
   @override
   void initState() {
@@ -87,6 +88,7 @@ class _HomeHeroState extends State<HomeHero> {
     FocusManager.instance.primaryFocus?.unfocus();
     return openSearchPage(
       context,
+      heroTag: _heroTag,
       initial: initial,
       onGo: _go,
       onSite: widget.onSite,
@@ -101,7 +103,9 @@ class _HomeHeroState extends State<HomeHero> {
     final dark = cs.brightness == Brightness.dark;
     final accent = dark ? _gold : _blueDeep;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 40, 18, 10),
+      // a little above the middle of the screen
+      padding: EdgeInsets.fromLTRB(
+          18, MediaQuery.of(context).size.height * 0.25, 18, 10),
       child: Column(children: [
         ShaderMask(
           shaderCallback: (r) => const LinearGradient(
@@ -118,7 +122,11 @@ class _HomeHeroState extends State<HomeHero> {
                   color: Colors.white)),
         ),
         const SizedBox(height: 30),
-        Container(
+        Hero(
+          tag: _heroTag,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Container(
           height: 58,
           decoration: BoxDecoration(
             color: dark ? Colors.white.withValues(alpha: 0.04) : cs.surface,
@@ -164,8 +172,8 @@ class _HomeHeroState extends State<HomeHero> {
             ),
           ]),
         ),
-        const SizedBox(height: 22),
-        _shortcuts(),
+          ),
+        ),
       ]),
     );
   }

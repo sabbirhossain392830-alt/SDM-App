@@ -520,6 +520,9 @@ class DownloadManager extends ChangeNotifier {
         }
       } catch (_) {}
     }
+    // files an earlier version imported from outside the SDM folders go
+    items.removeWhere((i) =>
+        i.id.startsWith('imp_') && !_isSdmFolder(i.dirPath));
     notifyListeners();
     // files from earlier installs show up by themselves when access is given
     hasAllFilesAccess().then((ok) {
@@ -863,13 +866,20 @@ class DownloadManager extends ChangeNotifier {
   /// Adds the video, audio and other files that earlier downloads left in the
   /// SDM folders to the list (e.g. after reinstalling the app). Returns how
   /// many were added.
+  /// True for the app's own folder (…/SDM or …/FastGet, or a sub-folder).
+  static bool _isSdmFolder(String path) {
+    final parts = path.split('/');
+    return parts.contains(_folderName) || parts.contains(_legacyFolderName);
+  }
+
   Future<int> importExisting() async {
     if (!Platform.isAndroid) return 0;
     final roots = <String>{
       '/storage/emulated/0/Download/$_folderName',
       '/storage/emulated/0/Download/$_legacyFolderName',
-      if (_dir != null) _dir!,
-      if (_prefs?.getString('save_dir') != null) _prefs!.getString('save_dir')!,
+      // a folder the person chose is only used when it is an SDM folder
+      for (final d in [_dir, _prefs?.getString('save_dir')])
+        if (d != null && _isSdmFolder(d)) d,
     };
     final known = {for (final i in items) i.savePath};
     final found = <File>[];
