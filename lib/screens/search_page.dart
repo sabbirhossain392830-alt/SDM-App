@@ -117,10 +117,10 @@ class _SearchPageState extends State<SearchPage> {
   Widget _logo(Uint8List? icon, String name, Color accent) {
     final letter = Text(name.isEmpty ? '?' : name[0].toUpperCase(),
         style:
-            TextStyle(fontWeight: FontWeight.w800, fontSize: 24, color: accent));
+            TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: accent));
     if (icon == null) return letter;
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       child: Image.memory(icon,
           fit: BoxFit.contain,
           filterQuality: FilterQuality.high,
@@ -139,11 +139,11 @@ class _SearchPageState extends State<SearchPage> {
       onTap: onTap,
       onLongPress: onLong,
       child: SizedBox(
-        width: 76,
+        width: (MediaQuery.of(context).size.width - 32) / 5,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 46,
+            height: 46,
             alignment: Alignment.center,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
@@ -226,7 +226,6 @@ class _SearchPageState extends State<SearchPage> {
         child: ListenableBuilder(
           listenable: _b,
           builder: (context, _) {
-            final sites = _b.shortcuts.take(4).toList();
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -339,17 +338,18 @@ class _SearchPageState extends State<SearchPage> {
                 T('View sites',
                     style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
                 const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                // every site, in the order it was added; "Add" is always last
+                Wrap(
+                  runSpacing: 16,
+                  crossAxisAlignment: WrapCrossAlignment.start,
                   children: [
-                    for (final sc in sites) _siteTile(sc, accent),
-                    _tile(
-                        const Icon(Icons.more_horiz_rounded,
-                            color: Colors.white, size: 30),
-                        tr('View all'),
-                        onTap: () => _viewAll(accent),
-                        bg: const Color(0xFFFFC928)),
+                    for (final sc in _b.shortcuts) _siteTile(sc, accent),
+                    _tile(Icon(Icons.add_rounded, color: accent, size: 24),
+                        tr('Add shortcut'), onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      Navigator.of(context).pop();
+                      widget.onAdd();
+                    }),
                   ],
                 ),
               ],
