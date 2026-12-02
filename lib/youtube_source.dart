@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'package:flutter/material.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import 'download_manager.dart' show kRangeParamKey;
 import 'video_sheet.dart';
 
 /// True for a YouTube page link (youtube.com, youtu.be, ...).
@@ -109,12 +110,21 @@ String _vrUa(String v) => 'com.google.android.apps.youtube.vr.oculus/$v '
 
 /// Reads up to [len] bytes from [from] and gives the HTTP status (-1 = failed)
 /// and how many bytes came.
-Future<(int, int)> _readRange(String url, String ua, int from, int len) async {
+Future<(int, int)> _readRange(String url, String ua, int from, int len,
+    {bool byParam = false}) async {
   final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
-    final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
+    var target = Uri.parse(url);
+    if (byParam) {
+      // the piece is asked for inside the link instead of a Range header
+      target = target.replace(queryParameters: {
+        ...target.queryParameters,
+        'range': '$from-${from + len - 1}',
+      });
+    }
+    final req = await c.getUrl(target).timeout(const Duration(seconds: 10));
     req.headers.set('User-Agent', ua);
-    req.headers.set('Range', 'bytes=$from-${from + len - 1}');
+    if (!byParam) req.headers.set('Range', 'bytes=$from-${from + len - 1}');
     final res = await req.close().timeout(const Duration(seconds: 10));
     var n = 0;
     await for (final part in res.timeout(const Duration(seconds: 15))) {
@@ -219,17 +229,31 @@ Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
 
       // the test: start, middle and end must all be readable
       const probe = 200000;
-      final r = await Future.wait([
-        _readRange(url, ua, 0, probe),
-        _readRange(url, ua, size ~/ 2, probe),
-        _readRange(url, ua, size - probe, probe),
-      ]);
-      why.add('test ${r.map((x) => '${x.$1}/${x.$2 ~/ 1000}k').join(' ')}');
-      var ok = true;
-      for (final x in r) {
-        if (!(x.$1 == 200 || x.$1 == 206) || x.$2 < probe ~/ 2) ok = false;
+      bool passed(List<(int, int)> r) {
+        for (final x in r) {
+          if (!(x.$1 == 200 || x.$1 == 206) || x.$2 < probe ~/ 2) return false;
+        }
+        return true;
       }
-      if (!ok) continue;
+
+      String show(List<(int, int)> r) =>
+          r.map((x) => '${x.$1}/${x.$2 ~/ 1000}k').join(' ');
+
+      Future<List<(int, int)>> run(bool prm) => Future.wait([
+            _readRange(url, ua, 0, probe, byParam: prm),
+            _readRange(url, ua, size ~/ 2, probe, byParam: prm),
+            _readRange(url, ua, size - probe, probe, byParam: prm),
+          ]);
+
+      final viaHeader = await run(false);
+      why.add('header ${show(viaHeader)}');
+      var byParam = false;
+      if (!passed(viaHeader)) {
+        final viaParam = await run(true);
+        why.add('param ${show(viaParam)}');
+        if (!passed(viaParam)) continue;
+        byParam = true;
+      }
       return SheetChoice(
         label: 'Audio',
         note: 'M4A',
@@ -238,7 +262,7 @@ Future<SheetChoice?> _realAudio(String videoId, List<String> why) async {
         ext: 'm4a',
         mime: 'audio/mp4',
         audio: true,
-        headers: {'User-Agent': ua},
+        headers: {'User-Agent': ua, if (byParam) kRangeParamKey: '1'},
         ranged: true,
       );
     } catch (e) {
