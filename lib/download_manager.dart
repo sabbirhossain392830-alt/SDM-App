@@ -866,6 +866,44 @@ class DownloadManager extends ChangeNotifier {
   /// Adds the video, audio and other files that earlier downloads left in the
   /// SDM folders to the list (e.g. after reinstalling the app). Returns how
   /// many were added.
+  /// Puts the videos / songs unzipped from [zipPath] in the list, right under
+  /// the zip itself, so they can be played from there.
+  Future<int> addExtracted(String zipPath, List<String> files) async {
+    final known = {for (final i in items) i.savePath};
+    var at = items.indexWhere((i) => i.savePath == zipPath);
+    at = at < 0 ? 0 : at + 1;
+    var n = 0;
+    for (final p in files) {
+      if (known.contains(p)) continue;
+      int size;
+      try {
+        size = await File(p).length();
+      } catch (_) {
+        continue;
+      }
+      final cut = p.lastIndexOf('/');
+      items.insert(
+        at + n,
+        DownloadItem(
+          id: 'ext_${p.hashCode}_${DateTime.now().microsecondsSinceEpoch}',
+          url: '',
+          fileName: p.substring(cut + 1),
+          dirPath: p.substring(0, cut),
+          total: size,
+          downloaded: size,
+          status: DlStatus.completed,
+        ),
+      );
+      MediaMeta.scan(p);
+      n++;
+    }
+    if (n > 0) {
+      await _save();
+      notifyListeners();
+    }
+    return n;
+  }
+
   /// True for the app's own folder (…/SDM or …/FastGet, or a sub-folder).
   static bool _isSdmFolder(String path) {
     final parts = path.split('/');
