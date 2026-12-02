@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'l10n.dart';
 import 'link_intake.dart' show rootNavigatorKey;
 import 'player/player_screen.dart' show isPlayable, playInSdm;
+import 'unzip.dart';
 
 /// Opens a finished download with the phone's own app for that file type.
 /// When it cannot be opened, says why instead of doing nothing.
@@ -16,6 +17,10 @@ Future<void> openDownloaded(String path) async {
   // player offers "Open in another player"
   if (isPlayable(path) && File(path).existsSync()) {
     await playInSdm(path);
+    return;
+  }
+  if (path.toLowerCase().endsWith('.zip') && File(path).existsSync()) {
+    await zipActions(path);
     return;
   }
   await openExternal(path);
