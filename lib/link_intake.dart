@@ -161,16 +161,13 @@ class LinkIntake with WidgetsBindingObserver {
       if (text == null || text.isEmpty || text == _lastClipboard) return;
       final url = extractUrl(text);
       if (url == null) return;
-      final yt = isYoutubeLink(url);
-      if (!yt && (!looksLikeFile(url) || isUnsupportedHost(url))) return;
+      // YouTube / Facebook links are never opened on their own: the person
+      // pastes them with "Add link" (or shares them to SDM)
+      if (!looksLikeFile(url) || isUnsupportedHost(url)) return;
       _lastClipboard = text;
       final p = await SharedPreferences.getInstance();
       await p.setString(_prefKey, text);
-      if (yt) {
-        await _offerYoutube(url);
-      } else {
-        await _offer(url);
-      }
+      await _offer(url);
     } catch (_) {}
   }
 

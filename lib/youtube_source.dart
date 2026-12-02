@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io' as io;
+
 import 'package:flutter/material.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
@@ -73,6 +76,31 @@ Future<List<MuxedStreamInfo>> _muxed(YoutubeExplode yt, VideoId id) async {
   throw lastError ?? StateError('No streams were returned for this video.');
 }
 
+/// Title and channel from YouTube's public oEmbed answer, for when the
+/// package could not read the video page.
+Future<({String title, String author})?> _oembed(String link) async {
+  final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 6);
+  try {
+    final u = Uri.https('www.youtube.com', '/oembed',
+        {'url': link, 'format': 'json'});
+    final req = await c.getUrl(u).timeout(const Duration(seconds: 8));
+    final res = await req.close().timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) return null;
+    final body = await res
+        .transform(utf8.decoder)
+        .join()
+        .timeout(const Duration(seconds: 8));
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    final t = (j['title'] as String?)?.trim() ?? '';
+    if (t.isEmpty) return null;
+    return (title: t, author: (j['author_name'] as String?) ?? '');
+  } catch (_) {
+    return null;
+  } finally {
+    c.close(force: true);
+  }
+}
+
 Future<SheetData> _load(String link) async {
   final yt = YoutubeExplode();
   try {
@@ -91,6 +119,7 @@ Future<SheetData> _load(String link) async {
     final muxedF = _muxed(yt, id);
     final muxedAll = await muxedF;
     final video = await infoF;
+    final alt = video == null ? await _oembed(link) : null;
 
     muxedAll.sort((a, b) {
       final c = _height(b).compareTo(_height(a));
@@ -137,9 +166,10 @@ Future<SheetData> _load(String link) async {
     } catch (_) {}
 
     return SheetData(
-      title: video?.title ?? 'YouTube video',
+      title: video?.title ?? alt?.title ?? 'YouTube video',
       byline: [
         if (video != null && video.author.isNotEmpty) video.author,
+        if (video == null && (alt?.author ?? '').isNotEmpty) alt!.author,
         if (video != null) _fmtDuration(video.duration),
         if (inList) 'only this video',
       ].where((e) => e.isNotEmpty).join('  ·  '),
