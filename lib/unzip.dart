@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'l10n.dart';
 import 'link_intake.dart' show rootNavigatorKey;
@@ -106,7 +107,13 @@ Future<void> extractZip(String path, {String password = ''}) async {
   int? count;
   Object? err;
   try {
-    count = await compute(_unzipJob, [path, out, password]);
+    final low = path.toLowerCase();
+    if (low.endsWith('.7z') || low.endsWith('.rar')) {
+      count = await const MethodChannel('drom/archive').invokeMethod<int>(
+          'extract', {'path': path, 'out': out, 'password': password});
+    } else {
+      count = await compute(_unzipJob, [path, out, password]);
+    }
   } catch (e) {
     err = e;
   }
@@ -136,7 +143,7 @@ Future<void> extractZip(String path, {String password = ''}) async {
       icon: const Icon(Icons.lock_outline_rounded),
       title: const T('Could not extract'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const T('The zip may be damaged or protected by a password.'),
+        const T('The file may be damaged or protected by a password.'),
         const SizedBox(height: 14),
         TextField(
           controller: field,

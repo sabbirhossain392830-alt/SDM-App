@@ -260,7 +260,7 @@ const Map<String, String> _bn = {
   'Extracted': 'আনজিপ হয়েছে',
   'files': 'টি ফাইল',
   'Could not extract': 'আনজিপ করা গেল না',
-  'The zip may be damaged or protected by a password.': 'জিপটি নষ্ট হতে পারে, অথবা পাসওয়ার্ড দেওয়া আছে।',
+  'The file may be damaged or protected by a password.': 'ফাইলটি নষ্ট হতে পারে, অথবা পাসওয়ার্ড দেওয়া আছে।',
   'OK': 'ঠিক আছে',
   'Sign in': 'সাইন ইন',
   'This site wants to use your camera and microphone.': 'এই সাইট আপনার ক্যামেরা ও মাইক্রোফোন ব্যবহার করতে চায়।',
