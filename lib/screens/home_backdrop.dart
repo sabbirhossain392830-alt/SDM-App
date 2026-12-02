@@ -1,87 +1,69 @@
 import 'package:flutter/material.dart';
 
-/// Faint, small, tilted app icons behind the home page (like a wallpaper that
-/// fades out towards the middle of the screen). Drawn with built-in icons, so
-/// it adds nothing to the app size.
+/// Faint, tilted icons of the apps SDM downloads from, behind the home page.
+/// Each app appears once. Drawn with built-in icons, so it adds nothing to
+/// the app size.
 class HomeBackdrop extends StatelessWidget {
   const HomeBackdrop({super.key});
 
-  static const double _tile = 54, _step = 70, _angle = -0.31;
-
+  // x as a fraction of the screen width, y in dp, tilt in radians
   static final List<_Ic> _icons = [
-    _Ic(const Color(0xFF1877F2), text: 'f'),
-    _Ic(const Color(0xFFFF0000), icon: Icons.play_arrow_rounded),
-    _Ic(const Color(0xFF222222), icon: Icons.music_note_rounded),
-    _Ic(const Color(0xFF25D366), icon: Icons.chat_bubble_outline_rounded),
-    _Ic(const Color(0xFFD62976), icon: Icons.photo_camera_outlined),
-    _Ic(const Color(0xFF2AABEE), icon: Icons.send_rounded),
-    _Ic(const Color(0xFF111111), icon: Icons.close_rounded),
-    _Ic(const Color(0xFF7C4DFF), icon: Icons.headphones_rounded),
-    _Ic(const Color(0xFFFF9800), icon: Icons.download_rounded),
-    _Ic(const Color(0xFFE60023), text: 'P'),
-    _Ic(const Color(0xFF8D6E63), icon: Icons.folder_zip_outlined),
-    _Ic(const Color(0xFF00ACC1), icon: Icons.link_rounded),
+    _Ic(const Color(0xFF1877F2), 0.04, 18, -0.25, text: 'f'),
+    _Ic(const Color(0xFFFF0000), 0.37, -8, 0.20, icon: Icons.play_arrow_rounded),
+    _Ic(const Color(0xFFD62976), 0.70, 20, -0.20, icon: Icons.photo_camera_outlined),
+    _Ic(const Color(0xFF25D366), -0.05, 128, 0.22,
+        icon: Icons.chat_bubble_outline_rounded),
+    _Ic(const Color(0xFF2B2B2B), 0.31, 116, -0.18, icon: Icons.music_note_rounded),
+    _Ic(const Color(0xFF2AABEE), 0.64, 130, 0.20, icon: Icons.send_rounded),
+    _Ic(const Color(0xFFE60023), 0.91, 14, 0.18, text: 'P'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final h = size.height * 0.5;
-    final gw = size.width + 320, gh = h + 320;
-    final cols = (gw / _step).ceil() + 1, rows = (gh / _step).ceil() + 1;
-    final tiles = <Widget>[];
-    for (var r = 0; r < rows; r++) {
-      for (var c = 0; c < cols; c++) {
-        final ic = _icons[(r * 5 + c) % _icons.length];
-        tiles.add(Positioned(
-          left: c * _step + (r.isOdd ? _step / 2 : 0) - 40,
-          top: r * _step - 40,
-          child: Container(
-            width: _tile,
-            height: _tile,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: ic.color,
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: ic.icon != null
-                ? Icon(ic.icon, color: Colors.white, size: 28)
-                : Text(ic.text!,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                        height: 1)),
-          ),
-        ));
-      }
-    }
+    const tile = 88.0;
     return IgnorePointer(
       child: SizedBox(
         width: size.width,
-        height: h,
+        height: 260,
         child: ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (r) => const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [Colors.white, Colors.white, Colors.transparent],
-            stops: [0, 0.4, 1],
+            stops: [0, 0.55, 1],
           ).createShader(r),
-          child: ClipRect(
-            child: OverflowBox(
-              maxWidth: gw,
-              maxHeight: gh,
-              child: Transform.rotate(
-                angle: _angle,
-                child: Opacity(
-                  opacity: dark ? 0.09 : 0.07,
-                  child: SizedBox(
-                      width: gw, height: gh, child: Stack(children: tiles)),
+          child: Opacity(
+            opacity: dark ? 0.065 : 0.05,
+            child: Stack(clipBehavior: Clip.hardEdge, children: [
+              for (final ic in _icons)
+                Positioned(
+                  left: ic.x * size.width,
+                  top: ic.y,
+                  child: Transform.rotate(
+                    angle: ic.tilt,
+                    child: Container(
+                      width: tile,
+                      height: tile,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: ic.color,
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: ic.icon != null
+                          ? Icon(ic.icon, color: Colors.white, size: 50)
+                          : Text(ic.text!,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 50,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1)),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+            ]),
           ),
         ),
       ),
@@ -91,7 +73,8 @@ class HomeBackdrop extends StatelessWidget {
 
 class _Ic {
   final Color color;
+  final double x, y, tilt;
   final IconData? icon;
   final String? text;
-  _Ic(this.color, {this.icon, this.text});
+  const _Ic(this.color, this.x, this.y, this.tilt, {this.icon, this.text});
 }
