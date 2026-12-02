@@ -83,6 +83,10 @@ jobs:
       - name: Lower the minimum Android version
         run: python3 tool/patch_minsdk.py
 
+      # .7z and .rar files can be unzipped inside SDM
+      - name: Add archive libraries
+        run: python3 tool/patch_archive.py
+
       - run: flutter pub get
 
       - name: Generate launcher icons

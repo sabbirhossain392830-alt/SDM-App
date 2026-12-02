@@ -216,6 +216,84 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // Unpacks .7z and .rar files (zip is done in Dart).
+        MethodChannel(messenger, "drom/archive").setMethodCallHandler { call, result ->
+            if (call.method != "extract") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val path = call.argument<String>("path") ?: ""
+            val out = call.argument<String>("out") ?: ""
+            val pw = call.argument<String>("password") ?: ""
+            Thread {
+                var count = 0
+                var err: String? = null
+                val root = java.io.File(out)
+                fun target(name: String): java.io.File? {
+                    val f = java.io.File(root, name.replace('\\', '/'))
+                    val ok = f.canonicalPath.startsWith(root.canonicalPath + java.io.File.separator)
+                    return if (ok) f else null
+                }
+                try {
+                    root.mkdirs()
+                    if (path.lowercase().endsWith(".7z")) {
+                        val raf = java.io.RandomAccessFile(path, "r")
+                        val sz = if (pw.isEmpty())
+                            org.apache.commons.compress.archivers.sevenz.SevenZFile(raf.channel)
+                        else org.apache.commons.compress.archivers.sevenz.SevenZFile(raf.channel, pw.toCharArray())
+                        sz.use { z ->
+                            var e = z.nextEntry
+                            while (e != null) {
+                                val f = target(e.name)
+                                if (f != null) {
+                                    if (e.isDirectory) {
+                                        f.mkdirs()
+                                    } else {
+                                        f.parentFile?.mkdirs()
+                                        java.io.FileOutputStream(f).use { os ->
+                                            val buf = ByteArray(65536)
+                                            while (true) {
+                                                val n = z.read(buf)
+                                                if (n < 0) break
+                                                os.write(buf, 0, n)
+                                            }
+                                        }
+                                        count++
+                                    }
+                                }
+                                e = z.nextEntry
+                            }
+                        }
+                    } else {
+                        val arc = if (pw.isEmpty()) com.github.junrar.Archive(java.io.File(path))
+                        else com.github.junrar.Archive(java.io.File(path), pw)
+                        arc.use { a ->
+                            var h = a.nextFileHeader()
+                            while (h != null) {
+                                val f = target(h.fileName)
+                                if (f != null) {
+                                    if (h.isDirectory) {
+                                        f.mkdirs()
+                                    } else {
+                                        f.parentFile?.mkdirs()
+                                        java.io.FileOutputStream(f).use { os -> a.extractFile(h, os) }
+                                        count++
+                                    }
+                                }
+                                h = a.nextFileHeader()
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    err = t.toString()
+                    try { root.deleteRecursively() } catch (_: Exception) {}
+                }
+                Handler(Looper.getMainLooper()).post {
+                    if (err == null) result.success(count) else result.error("extract", err, null)
+                }
+            }.start()
+        }
+
         // Name, version and icon of an APK file.
         MethodChannel(messenger, "drom/apk").setMethodCallHandler { call, result ->
             val path = call.argument<String>("path")

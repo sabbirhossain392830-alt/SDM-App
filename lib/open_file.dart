@@ -19,7 +19,9 @@ Future<void> openDownloaded(String path) async {
     await playInSdm(path);
     return;
   }
-  if (path.toLowerCase().endsWith('.zip') && File(path).existsSync()) {
+  final low = path.toLowerCase();
+  if ((low.endsWith('.zip') || low.endsWith('.rar') || low.endsWith('.7z')) &&
+      File(path).existsSync()) {
     await zipActions(path);
     return;
   }
