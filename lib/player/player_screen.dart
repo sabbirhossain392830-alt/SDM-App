@@ -988,7 +988,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!_multi || _ptrs.length < 2) {
       // one finger on a zoomed picture moves the picture
       if (!_multi && _ptrs.length == 1 && _zoom > 1.01 && !_edge) {
-        final mx = size.width * (_zoom - 1) / 2, my = size.height * (_zoom - 1) / 2;
+        final mx = size.width * (_zoom - 1) / 2 + size.width * 0.2,
+            my = size.height * (_zoom - 1) / 2 + size.height * 0.2;
         final pan = _pan + e.delta;
         setState(() => _pan = Offset(pan.dx.clamp(-mx, mx), pan.dy.clamp(-my, my)));
       }
@@ -997,12 +998,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     final p = _ptrs.values.toList();
     final dist = (p[0] - p[1]).distance;
     final focal = (p[0] + p[1]) / 2;
-    var z = (_pinchZoom * dist / _pinchDist).clamp(1.0, 6.0);
+    var z = (_pinchZoom * dist / _pinchDist).clamp(1.0, 10.0);
     // the point under the fingers stays under the fingers
     final c = Offset(size.width / 2, size.height / 2);
     final p0 = (_pinchFocal - c - _pinchPan) / _pinchZoom;
     var pan = focal - c - p0 * z;
-    final mx = size.width * (z - 1) / 2, my = size.height * (z - 1) / 2;
+    final mx = size.width * (z - 1) / 2 + size.width * 0.2,
+        my = size.height * (z - 1) / 2 + size.height * 0.2;
     pan = Offset(pan.dx.clamp(-mx, mx), pan.dy.clamp(-my, my));
     setState(() {
       _zoom = z;
