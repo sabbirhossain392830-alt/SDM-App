@@ -19,8 +19,36 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell>
+    with SingleTickerProviderStateMixin {
   int _i = 0;
+
+  /// The browser fades and rises into place when it opens (search, a site
+  /// shortcut, a link), instead of popping up all at once.
+  late final AnimationController _reveal = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+      value: 1);
+  late final Animation<double> _revealCurve =
+      CurvedAnimation(parent: _reveal, curve: Curves.easeOutCubic);
+
+  void _onBrowserVisible() {
+    if (_browser.visible.value) _reveal.forward(from: 0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _browser.visible.addListener(_onBrowserVisible);
+  }
+
+  @override
+  void dispose() {
+    _browser.visible.removeListener(_onBrowserVisible);
+    _reveal.dispose();
+    super.dispose();
+  }
+
   final _browser = BrowserController.instance;
   bool _browserBuilt = false; // built the first time it is opened, then kept
   final GlobalKey<NavigatorState> _settingsNav = GlobalKey<NavigatorState>();
@@ -102,7 +130,15 @@ class _MainShellState extends State<MainShell> {
                       builder: (_) => const AppSettingsScreen()),
                 ),
                 if (_browserBuilt)
-                  const BrowserScreen()
+                  FadeTransition(
+                    opacity: _revealCurve,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                              begin: const Offset(0, 0.035), end: Offset.zero)
+                          .animate(_revealCurve),
+                      child: const BrowserScreen(),
+                    ),
+                  )
                 else
                   const SizedBox.shrink(),
               ],
