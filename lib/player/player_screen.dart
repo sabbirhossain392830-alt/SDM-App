@@ -960,9 +960,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  /// The first finger went down in the left / right side strips: there a drag
+  /// changes brightness / volume, even when the picture is zoomed in.
+  bool _edge = false;
+
   void _ptrDown(PointerDownEvent e, Size size) {
     if (_locked || _isAudio) return;
     _ptrs[e.pointer] = e.position;
+    if (_ptrs.length == 1) {
+      final x = e.position.dx;
+      _edge = x < size.width * 0.3 || x > size.width * 0.7;
+    }
     if (_ptrs.length == 2) {
       final p = _ptrs.values.toList();
       _multi = true;
@@ -979,7 +987,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _ptrs[e.pointer] = e.position;
     if (!_multi || _ptrs.length < 2) {
       // one finger on a zoomed picture moves the picture
-      if (!_multi && _ptrs.length == 1 && _zoom > 1.01) {
+      if (!_multi && _ptrs.length == 1 && _zoom > 1.01 && !_edge) {
         final mx = size.width * (_zoom - 1) / 2, my = size.height * (_zoom - 1) / 2;
         final pan = _pan + e.delta;
         setState(() => _pan = Offset(pan.dx.clamp(-mx, mx), pan.dy.clamp(-my, my)));
@@ -1066,11 +1074,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       },
       onLongPressEnd: (_) => _c?.setPlaybackSpeed(_speed),
       onVerticalDragStart: (d) {
-        if (_locked || _isAudio || _zoom > 1.01) return;
+        if (_locked || _isAudio || (_zoom > 1.01 && !_edge)) return;
         _dragFromLeft = d.localPosition.dx < size.width / 2;
       },
       onVerticalDragUpdate: (d) {
-        if (_locked || _isAudio || _multi || _zoom > 1.01) return;
+        if (_locked || _isAudio || _multi || (_zoom > 1.01 && !_edge)) return;
         _vertDrag(d, size);
       },
       onHorizontalDragStart: (_) {
