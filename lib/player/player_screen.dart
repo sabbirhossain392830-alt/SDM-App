@@ -37,10 +37,20 @@ Future<void> playInSdm(String path) async {
   if (nav == null) return;
   await nav.push<void>(PageRouteBuilder(
     opaque: true,
-    transitionDuration: const Duration(milliseconds: 220),
+    transitionDuration: const Duration(milliseconds: 260),
+    reverseTransitionDuration: const Duration(milliseconds: 300),
     pageBuilder: (_, __, ___) => PlayerScreen(path: path),
-    transitionsBuilder: (_, a, __, child) =>
-        FadeTransition(opacity: a, child: child),
+    transitionsBuilder: (_, a, __, child) {
+      final c = CurvedAnimation(
+          parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(
+        opacity: c,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1).animate(c),
+          child: child,
+        ),
+      );
+    },
   ));
 }
 
@@ -843,6 +853,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  bool _left = false;
+
+  /// Back was pressed: bring the phone's own look back at once (portrait, bars
+  /// visible, normal brightness) while the player fades out, instead of
+  /// flipping everything in one jump after the fade has finished.
+  void _leaving() {
+    if (_left) return;
+    _left = true;
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _chan.invokeMethod('setBrightness', -1.0).catchError((_) {});
+  }
+
   // ---------------------------------------------------------------- build
 
   @override
@@ -850,7 +873,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     return PopScope(
       canPop: !_locked && _panel == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop) {
+          _leaving();
+          return;
+        }
         if (_locked) {
           _showHud(Icons.lock_rounded, tr('Unlock first'));
         } else if (_panel != null) {
