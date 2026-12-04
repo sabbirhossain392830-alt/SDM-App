@@ -328,6 +328,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _load(int index) async {
     final id = ++_loadId;
     await _savePos();
+    if (!mounted || id != _loadId) return;
     final old = _c;
     old?.removeListener(_onTick);
     setState(() {
@@ -374,6 +375,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     final wide = c.value.aspectRatio >= 1 && !_isAudio;
     _landscape = wide;
     _applyOrientation();
+    if (!mounted || id != _loadId) {
+      // left the player (or picked another video) while this one was starting
+      c.removeListener(_onTick);
+      await c.dispose();
+      return;
+    }
     setState(() => _c = c);
     _kickHide();
     _bgSync();
@@ -671,7 +678,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _setSpeed(double s) async {
     _speed = s;
     await _c?.setPlaybackSpeed(s);
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void _cycleFit() {
