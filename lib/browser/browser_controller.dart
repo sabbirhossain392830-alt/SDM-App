@@ -174,6 +174,15 @@ final Set<String> _allAdDomains = {
 
 /// Betting / casino / gambling sites (and their mirrors).
 const List<String> _gamblingDomains = [
+  // Bangladesh-facing betting / casino brands and spam hosts seen in ads
+  'hdaujcw.online', 'jaya9.com', 'jaya9.live', 'jaya9.bet', 'jaya777.com',
+  '777jaya.com', 'jayabet.com', 'baji.bet', 'bajilive.com', 'bajibd.com',
+  'mcwbd.com', 'mcw.live', 'bj88.bet', 'mostplay.com', 'betjili.com',
+  'okbet.com', 'okwin.com', '9wicket.com', 'betbhai.com', 'cricbet99.com',
+  'fairplay.club', 'betlion.com', 'winbdt.com', 'bdt777.com', 'jili777.com',
+  'vellki.com', 'mahjong88.com', 'six6s.com', 'sixer.live', 'ludo-king.bet',
+  'khelo247.com', 'laser247.com', 'diamondexch.com', 'tigerexch.com',
+  'bet999.com', 'wickets9.com', 'crickbet.com', 'betfury.io', 'bitfortune.com',
   '1xbet.com', '1xbet.bd', '1xbet.mobi', '1xbet.org', '1xbet.net',
   '1xbetbd.com', '1xbet-bd.com', '1xlite.com', '1xbit.com', '1xgames.com',
   '1xslots.com', '1x-bet.com', '1xbetapk.com', '1xbetapp.com',
@@ -207,6 +216,13 @@ const List<String> _gamblingDomains = [
 
 /// Words that give a betting site away even when it uses a new mirror domain.
 const List<String> _gamblingWords = [
+  'jaya9', 'jaya777', '777jaya', 'jayabet', 'baji999', 'bajibd', 'bajilive',
+  'nagad88', 'marvelbet', 'betvisa', 'jilibet', 'mcw88', 'mcwbd', 'bj88',
+  'sky247', 'lotus247', 'betbhai', 'cricbet', 'okbet', 'okwin', '9wicket',
+  'betjili', 'mostplay', 'dafabet', 'fun88', 'rajabet', 'krikya', '4rabet',
+  'betlion', 'winbdt', 'bdt777', 'jili777', 'jili88', 'aviator', 'luckyjet',
+  'slots777', 'slot777', 'sportybet', 'betking', 'khelo247', 'laser247',
+  'diamondexch', 'tigerexch', 'wickets9', 'crickbet', 'betfury',
   '1xbet', '1xslots', '1xlite', 'melbet', 'mostbet', 'betwinner', 'linebet',
   'parimatch', '22bet', 'megapari', 'paripesa', 'babu88', 'jeetbuzz',
   'crickex', 'casino', 'sportsbet', 'bet365', '1win', 'pinup', 'pin-up',
