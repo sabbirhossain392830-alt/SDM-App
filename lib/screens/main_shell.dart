@@ -55,6 +55,10 @@ class _MainShellState extends State<MainShell>
 
   bool _askedFiles = false;
 
+  /// The browser was on screen when the person moved to Play / Settings, so
+  /// the Download tab takes them straight back to the same page.
+  bool _resumeBrowser = false;
+
   /// Play tab opened without "all files access": ask for it (once per start),
   /// then list the videos, songs and zip files downloaded earlier.
   Future<void> _askFilesAccess() async {
@@ -161,19 +165,49 @@ class _MainShellState extends State<MainShell>
                           s.contains(WidgetState.selected) ? accent : cs.outline,
                     )),
               ),
-              child: NavigationBar(
+              child: ListenableBuilder(
+                listenable: _browser,
+                builder: (context, _) => NavigationBar(
                 selectedIndex: showBrowser ? 0 : _i,
                 onDestinationSelected: (v) {
                   HapticFeedback.selectionClick();
+                  // Download tab again: back to the page that was open, like
+                  // reopening a tab in Chrome
+                  if (v == 0 &&
+                      !showBrowser &&
+                      _browser.hasOpenPage &&
+                      (_i == 0 || _resumeBrowser)) {
+                    _resumeBrowser = false;
+                    setState(() => _i = 0);
+                    _browser.openScreen();
+                    return;
+                  }
+                  _resumeBrowser = showBrowser && v != 0;
                   _browser.closeScreen();
                   setState(() => _i = v);
                   if (v == 1) _askFilesAccess();
                 },
                 destinations: [
-                  dest(Icons.search_rounded, 'Download'),
+                  // a dot on the icon while a page is open in the browser
+                  NavigationDestination(
+                    icon: Badge(
+                      smallSize: 9,
+                      backgroundColor: accent,
+                      isLabelVisible: _browser.hasOpenPage && !showBrowser,
+                      child: Icon(Icons.search_rounded, color: cs.outline),
+                    ),
+                    selectedIcon: Badge(
+                      smallSize: 9,
+                      backgroundColor: accent,
+                      isLabelVisible: _browser.hasOpenPage && !showBrowser,
+                      child: Icon(Icons.search_rounded, color: accent),
+                    ),
+                    label: tr('Download'),
+                  ),
                   dest(Icons.play_circle_outline_rounded, 'Play'),
                   dest(Icons.settings_outlined, 'Settings'),
                 ],
+              ),
               ),
             ),
               ],

@@ -498,6 +498,10 @@ class BrowserController extends ChangeNotifier {
 })();
 ''';
 
+  /// A page is open in some tab (so the person can go back to it).
+  bool get hasOpenPage =>
+      tabs.any((t) => !t.showHome && (t.hasWebView || t.url.isNotEmpty));
+
   void openScreen() => visible.value = true;
   void closeScreen() => visible.value = false;
 
