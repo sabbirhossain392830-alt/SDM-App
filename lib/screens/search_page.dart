@@ -322,7 +322,13 @@ class _SearchPageState extends State<SearchPage> {
                   const SizedBox(height: 6),
                   Wrap(spacing: 10, runSpacing: 10, children: [
                     for (final h in _recent)
-                      ActionChip(
+                      InputChip(
+                        deleteIcon: const Icon(Icons.close_rounded, size: 18),
+                        onDeleted: () {
+                          setState(() => _recent =
+                              _recent.where((e) => e != h).toList());
+                          _saveRecent();
+                        },
                         label: Text(h, style: const TextStyle(fontSize: 15)),
                         shape: const StadiumBorder(),
                         side: BorderSide.none,
