@@ -309,7 +309,7 @@ class BrowserController extends ChangeNotifier {
   final List<String> closedUrls = [];
   int active = 0;
 
-  bool blockAds = false;
+  bool blockAds = true; // on for a first start
 
   /// Betting / casino sites are blocked (on by default).
   bool blockGambling = true;
@@ -355,7 +355,7 @@ class BrowserController extends ChangeNotifier {
 
   Future<void> init() async {
     final p = _prefs = await SharedPreferences.getInstance();
-    blockAds = p.getBool('b_blockAds') ?? false;
+    blockAds = p.getBool('b_blockAds') ?? true;
     blockGambling = p.getBool('b_blockGambling') ?? true;
     // capturing is on by default now (key renamed so old 'off' is not kept)
     captureMedia = p.getBool('b_capture2') ?? true;
@@ -367,7 +367,7 @@ class BrowserController extends ChangeNotifier {
     httpsUpgrade = p.getBool('b_httpsUp') ?? true;
     themeMode = ThemeMode.values.firstWhere(
       (m) => m.name == p.getString('b_theme'),
-      orElse: () => ThemeMode.light, // first start: light mode
+      orElse: () => ThemeMode.dark, // first start: night mode
     );
 
     shortcuts = _withoutRetired(_readList(p, 'b_shortcuts', Shortcut.fromJson));
