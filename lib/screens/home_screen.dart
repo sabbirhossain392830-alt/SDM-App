@@ -695,9 +695,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final on = dm.anyRunning;
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      margin: const EdgeInsets.fromLTRB(16, 2, 16, 6),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         gradient: LinearGradient(
           colors: [cs.primary, Color.lerp(cs.primary, Colors.indigo, 0.55)!],
           begin: Alignment.topLeft,
@@ -708,9 +708,9 @@ class _HomeScreenState extends State<HomeScreen> {
         active: active.isNotEmpty,
         energy: (speed / (8 * 1024 * 1024)).clamp(0.0, 1.0),
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 6),
+          padding: const EdgeInsets.fromLTRB(16, 7, 16, 1),
           child: Column(
         children: [
           Row(
@@ -722,12 +722,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     T('Current speed',
                         style: TextStyle(
                             color: cs.onPrimary.withValues(alpha: 0.8),
-                            fontSize: 13)),
-                    const SizedBox(height: 4),
+                            fontSize: 12)),
+                    const SizedBox(height: 0),
                     Text('${formatBytes(speed)}/s',
                         style: TextStyle(
                             color: cs.onPrimary,
-                            fontSize: 27,
+                            fontSize: 22,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.5)),
                   ],
@@ -739,23 +739,23 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           if (showSwitch) ...[
-            const SizedBox(height: 6),
-            Divider(height: 1, color: cs.onPrimary.withValues(alpha: 0.25)),
             const SizedBox(height: 2),
+            Divider(height: 1, color: cs.onPrimary.withValues(alpha: 0.25)),
+            const SizedBox(height: 0),
             Row(
               children: [
                 Icon(on ? Icons.downloading_rounded : Icons.pause_circle_outline,
-                    size: 20, color: cs.onPrimary),
+                    size: 18, color: cs.onPrimary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(tr(on ? 'Downloads on' : 'Downloads off'),
                       style: TextStyle(
                           color: cs.onPrimary,
                           fontWeight: FontWeight.w600,
-                          fontSize: 14)),
+                          fontSize: 13.5)),
                 ),
                 SizedBox(
-                  height: 34,
+                  height: 28,
                   child: FittedBox(
                     child: Switch(
                       value: on,
@@ -785,11 +785,14 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(value,
               style: TextStyle(
                   color: cs.onPrimary,
-                  fontSize: 22,
+                  fontSize: 19,
+                  height: 1.15,
                   fontWeight: FontWeight.w700)),
           Text(tr(label),
               style: TextStyle(
-                  color: cs.onPrimary.withValues(alpha: 0.8), fontSize: 12)),
+                  color: cs.onPrimary.withValues(alpha: 0.8),
+                  fontSize: 11.5,
+                  height: 1.1)),
         ],
       );
 
