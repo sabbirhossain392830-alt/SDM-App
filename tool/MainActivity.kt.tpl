@@ -236,7 +236,32 @@ class MainActivity : FlutterActivity() {
                 }
                 try {
                     root.mkdirs()
-                    if (path.lowercase().endsWith(".7z")) {
+                    if (path.lowercase().endsWith(".zip")) {
+                        // streamed one entry at a time: a big zip never sits in memory
+                        java.util.zip.ZipFile(java.io.File(path)).use { z ->
+                            val en = z.entries()
+                            val buf = ByteArray(262144)
+                            while (en.hasMoreElements()) {
+                                val e = en.nextElement()
+                                val f = target(e.name) ?: continue
+                                if (e.isDirectory) {
+                                    f.mkdirs()
+                                } else {
+                                    f.parentFile?.mkdirs()
+                                    z.getInputStream(e).use { ins ->
+                                        java.io.FileOutputStream(f).use { os ->
+                                            while (true) {
+                                                val n = ins.read(buf)
+                                                if (n < 0) break
+                                                os.write(buf, 0, n)
+                                            }
+                                        }
+                                    }
+                                    count++
+                                }
+                            }
+                        }
+                    } else if (path.lowercase().endsWith(".7z")) {
                         val raf = java.io.RandomAccessFile(path, "r")
                         val sz = if (pw.isEmpty())
                             org.apache.commons.compress.archivers.sevenz.SevenZFile(raf.channel)
