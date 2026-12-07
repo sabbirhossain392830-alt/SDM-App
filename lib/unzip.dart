@@ -123,7 +123,21 @@ Future<void> extractZip(String path, {String password = ''}) async {
       count = await const MethodChannel('drom/archive').invokeMethod<int>(
           'extract', {'path': path, 'out': out, 'password': password});
     } else {
-      count = await compute(_unzipJob, [path, out, password]);
+      // plain zips are unpacked natively, entry by entry (no memory spike);
+      // password zips, or anything the native side rejects, use the Dart way
+      if (password.isEmpty) {
+        try {
+          count = await const MethodChannel('drom/archive').invokeMethod<int>(
+              'extract', {'path': path, 'out': out, 'password': ''});
+        } catch (_) {
+          count = null;
+          try {
+            final d = Directory(out);
+            if (d.existsSync()) d.deleteSync(recursive: true);
+          } catch (_) {}
+        }
+      }
+      count ??= await compute(_unzipJob, [path, out, password]);
     }
   } catch (e) {
     err = e;
@@ -139,7 +153,7 @@ Future<void> extractZip(String path, {String password = ''}) async {
       for (final e in Directory(out).listSync(recursive: true)) {
         if (e is File && isPlayable(e.path)) media.add(e.path);
       }
-      media.sort();
+      media.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     } catch (_) {}
     await DownloadManager.instance.addExtracted(path, media);
     if (!c2.mounted) return;
