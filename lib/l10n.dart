@@ -493,4 +493,9 @@ const Map<String, String> _bn = {
   'Waiting for internet': 'ইন্টারনেটের অপেক্ষায়',
   'This build was signed with a different key, so Android will not install it over the current app. Uninstall SDM once and install the new version; after that updates install normally.': 'এই বিল্ড আলাদা সাইনিং কি দিয়ে বানানো, তাই অ্যান্ড্রয়েড বর্তমান অ্যাপের ওপর ইনস্টল করবে না। একবার SDM আনইনস্টল করে নতুন ভার্সন ইনস্টল করুন; এরপর থেকে আপডেট স্বাভাবিকভাবে ইনস্টল হবে।',
   'The downloaded update file is damaged. Try again.': 'ডাউনলোড করা আপডেট ফাইলটি নষ্ট। আবার চেষ্টা করুন।',
+  'No internet connection': 'ইন্টারনেট সংযোগ নেই',
+  'This website could not be found. Check the address.': 'ওয়েবসাইটটি পাওয়া যায়নি। ঠিকানা দেখে নিন।',
+  'The website took too long to respond': 'ওয়েবসাইট সাড়া দিতে অনেক দেরি করছে',
+  'The website could not be reached': 'ওয়েবসাইটে পৌঁছানো যাচ্ছে না',
+  'This connection is not secure': 'এই সংযোগ নিরাপদ নয়',
 };

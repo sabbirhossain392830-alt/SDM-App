@@ -114,6 +114,14 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     if (browser.current != tab) return;
+    // a page that failed (no internet) tries again when the person comes back
+    if (tab.error != null &&
+        tab.error != gamblingBlockedMsg &&
+        tab.controller != null) {
+      tab.update(() => tab.error = null);
+      tab.controller!.reload();
+      return;
+    }
     _probe();
   }
 
@@ -276,7 +284,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           return;
         }
         tab.update(() {
-          tab.error = d.isEmpty ? 'The page could not be loaded' : d;
+          tab.error = friendlyPageError(d);
           tab.isLoading = false;
         });
       },
@@ -620,7 +628,7 @@ class _ErrorView extends StatelessWidget {
           const T("Can't open this page",
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
-          Text(tab.error ?? '',
+          Text(tr(tab.error ?? ''),
               textAlign: TextAlign.center,
               style: TextStyle(color: cs.onSurfaceVariant)),
           const SizedBox(height: 6),
@@ -642,4 +650,26 @@ class _ErrorView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Chrome-style plain wording for the usual load errors.
+String friendlyPageError(String d) {
+  final e = d.toUpperCase();
+  if (e.contains('INTERNET_DISCONNECTED') || e.contains('NETWORK_CHANGED')) {
+    return 'No internet connection';
+  }
+  if (e.contains('NAME_NOT_RESOLVED')) {
+    return 'This website could not be found. Check the address.';
+  }
+  if (e.contains('TIMED_OUT')) return 'The website took too long to respond';
+  if (e.contains('CONNECTION_REFUSED') ||
+      e.contains('CONNECTION_RESET') ||
+      e.contains('CONNECTION_CLOSED') ||
+      e.contains('CONNECTION_FAILED')) {
+    return 'The website could not be reached';
+  }
+  if (e.contains('SSL') || e.contains('CERT')) {
+    return 'This connection is not secure';
+  }
+  return d.isEmpty ? 'The page could not be loaded' : d;
 }

@@ -748,6 +748,9 @@ class BrowserController extends ChangeNotifier {
         cacheMode: incognito ? CacheMode.LOAD_NO_CACHE : CacheMode.LOAD_DEFAULT,
         saveFormData: !incognito,
         javaScriptEnabled: true,
+        // our own error page is shown, not Android's default one
+        disableDefaultErrorPage: true,
+        hardwareAcceleration: true,
         useOnDownloadStart: true,
         useShouldOverrideUrlLoading: true,
         useOnLoadResource: true,
