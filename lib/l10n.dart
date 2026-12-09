@@ -518,4 +518,8 @@ const Map<String, String> _bn = {
   'will be freed. The files are deleted from your phone.': 'খালি হবে। ফাইলগুলো ফোন থেকে মুছে যাবে।',
   'Other': 'অন্যান্য',
   'Today': 'আজ',
+  'Open this link in another app?': 'এই লিংক অন্য অ্যাপে খুলবেন?',
+  'No app found to open this link': 'এই লিংক খোলার মতো কোনো অ্যাপ পাওয়া যায়নি',
+  'Text size': 'লেখার সাইজ',
+  'Print / Save as PDF': 'প্রিন্ট / PDF হিসেবে সেভ',
 };

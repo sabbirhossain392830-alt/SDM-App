@@ -178,6 +178,12 @@ class _MenuBody extends StatelessWidget {
               if (onPage)
                 item(Icons.share_outlined, 'Share', () => Share.share(t.url)),
               if (onPage)
+                item(Icons.print_outlined, 'Print / Save as PDF', () async {
+                  try {
+                    await t.controller?.printCurrentPage();
+                  } catch (_) {}
+                }),
+              if (onPage)
                 item(Icons.link_rounded, 'Copy Link', () async {
                   await Clipboard.setData(ClipboardData(text: t.url));
                   messenger?.showSnackBar(SnackBar(

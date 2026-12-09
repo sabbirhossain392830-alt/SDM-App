@@ -193,6 +193,31 @@ class MainActivity : FlutterActivity() {
         MethodChannel(messenger, "drom/app").setMethodCallHandler { call, result ->
             when (call.method) {
                 "apkPath" -> result.success(ctx.packageCodePath)
+                "openUrl" -> {
+                    // tel:, mailto:, whatsapp:, market:, intent:// ... from a web page
+                    val u = call.argument<String>("url") ?: ""
+                    try {
+                        val it = if (u.startsWith("intent:"))
+                            Intent.parseUri(u, Intent.URI_INTENT_SCHEME)
+                        else Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))
+                        it.addCategory(Intent.CATEGORY_BROWSABLE)
+                        it.component = null
+                        it.selector = null
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        ctx.startActivity(it)
+                        result.success("ok")
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        val fb = try {
+                            if (u.startsWith("intent:"))
+                                Intent.parseUri(u, Intent.URI_INTENT_SCHEME)
+                                    .getStringExtra("browser_fallback_url")
+                            else null
+                        } catch (_: Exception) { null }
+                        result.success(if (fb != null) "fallback:$fb" else "noApp")
+                    } catch (e: Exception) {
+                        result.success("error")
+                    }
+                }
                 "battery" -> {
                     try {
                         val i = ctx.registerReceiver(null,
