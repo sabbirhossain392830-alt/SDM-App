@@ -10,6 +10,7 @@ import '../folder_picker.dart';
 import 'about_screen.dart';
 import 'download_settings_screen.dart';
 import 'notification_settings_screen.dart';
+import 'storage_screen.dart';
 
 /// App-level settings (downloads, appearance, language).
 class AppSettingsScreen extends StatelessWidget {
@@ -101,6 +102,14 @@ class AppSettingsScreen extends StatelessWidget {
                 MaterialPageRoute(
                     builder: (_) => BrowserSettingsScreen(browser: browser)),
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.storage_rounded),
+              title: const T('Storage'),
+              subtitle: const T('See what takes space and delete old files'),
+              onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const StorageScreen())),
             ),
             const Divider(),
             ListTile(

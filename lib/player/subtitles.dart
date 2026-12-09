@@ -9,22 +9,102 @@ class SubCue {
   const SubCue(this.startMs, this.endMs, this.text);
 }
 
-/// Looks for subtitles next to the video: same name with .srt / .vtt.
-Future<List<SubCue>> loadSubtitles(String videoPath) async {
-  final dot = videoPath.lastIndexOf('.');
-  if (dot < 0) return const [];
-  final base = videoPath.substring(0, dot);
-  for (final e in const ['srt', 'vtt', 'SRT', 'VTT']) {
-    final f = File('$base.$e');
+String _lowerExt(String p) {
+  final d = p.lastIndexOf('.');
+  return d < 0 ? '' : p.substring(d + 1).toLowerCase();
+}
+
+String _baseOf(String p) {
+  final n = p.substring(p.lastIndexOf('/') + 1);
+  final d = n.lastIndexOf('.');
+  return (d < 0 ? n : n.substring(0, d)).toLowerCase();
+}
+
+/// Every .srt / .vtt the person could mean for this video: next to it, in a
+/// Subs / Subtitles folder beside it, or in the Download folder. Files that
+/// carry the video's name come first.
+Future<List<String>> findSubtitleFiles(String videoPath) async {
+  final cut = videoPath.lastIndexOf('/');
+  if (cut < 0) return const [];
+  final dir = videoPath.substring(0, cut);
+  final vbase = _baseOf(videoPath);
+  final dirs = <String>{
+    dir,
+    '$dir/Subs',
+    '$dir/Subtitles',
+    '$dir/subs',
+    '/storage/emulated/0/Download',
+    '/storage/emulated/0/Download/Subtitles',
+  };
+  final found = <String>[];
+  for (final d in dirs) {
     try {
-      if (await f.exists()) {
-        final text = utf8.decode(await f.readAsBytes(), allowMalformed: true);
-        final cues = parseSubtitles(text);
-        if (cues.isNotEmpty) return cues;
+      final dd = Directory(d);
+      if (!await dd.exists()) continue;
+      await for (final e in dd.list(followLinks: false)) {
+        if (e is! File) continue;
+        final x = _lowerExt(e.path);
+        if (x == 'srt' || x == 'vtt') found.add(e.path);
+        if (found.length > 400) break;
       }
     } catch (_) {}
   }
-  return const [];
+  int rank(String f) {
+    final b = _baseOf(f);
+    if (b == vbase) return 0;
+    if (b.startsWith(vbase) || vbase.startsWith(b)) return 1;
+    return f.startsWith('$dir/') && !f.substring(dir.length + 1).contains('/')
+        ? 2
+        : 3;
+  }
+
+  found.sort((a, b) {
+    final r = rank(a).compareTo(rank(b));
+    return r != 0 ? r : a.toLowerCase().compareTo(b.toLowerCase());
+  });
+  // only the ones that carry the name, plus a handful of others to pick from
+  return found.length > 30 ? found.sublist(0, 30) : found;
+}
+
+/// The file that surely belongs to the video (same name, maybe with a
+/// language tag: movie.en.srt), or null.
+String? bestSubtitleFor(String videoPath, List<String> files) {
+  final vbase = _baseOf(videoPath);
+  for (final f in files) {
+    if (_baseOf(f) == vbase) return f;
+  }
+  for (final f in files) {
+    if (_baseOf(f).startsWith('$vbase.')) return f;
+  }
+  return null;
+}
+
+/// Reads and parses one subtitle file (UTF-8, UTF-16 or old 8-bit text).
+Future<List<SubCue>> readSubtitleFile(String path) async {
+  try {
+    final bytes = await File(path).readAsBytes();
+    String text;
+    if (bytes.length > 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      text = String.fromCharCodes([
+        for (var i = 2; i + 1 < bytes.length; i += 2)
+          bytes[i] | (bytes[i + 1] << 8)
+      ]);
+    } else if (bytes.length > 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      text = String.fromCharCodes([
+        for (var i = 2; i + 1 < bytes.length; i += 2)
+          (bytes[i] << 8) | bytes[i + 1]
+      ]);
+    } else {
+      try {
+        text = utf8.decode(bytes);
+      } catch (_) {
+        text = latin1.decode(bytes);
+      }
+    }
+    return parseSubtitles(text);
+  } catch (_) {
+    return const [];
+  }
 }
 
 final RegExp _time = RegExp(

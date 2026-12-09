@@ -128,6 +128,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Duration? _abA, _abB; // A-B repeat
   List<SubCue> _cues = const [];
   bool _subsOn = true;
+  List<String> _subChoices = const [];
   double _subSize = 17;
   List<dynamic> _tracks = const []; // audio tracks of the file
   Timer? _sleepT;
@@ -384,11 +385,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     setState(() => _c = c);
     _kickHide();
     _bgSync();
-    loadSubtitles(path).then((s) {
+    findSubtitleFiles(path).then((files) async {
+      if (!mounted || id != _loadId) return;
+      final best = bestSubtitleFor(path, files);
+      final cues = best == null ? const <SubCue>[] : await readSubtitleFile(best);
       if (mounted && id == _loadId) {
         setState(() {
-          _cues = s;
-          _subFile = s.isEmpty ? null : '${path.substring(0, path.lastIndexOf('.'))}.srt';
+          _subChoices = files;
+          _cues = cues;
+          _subFile = cues.isEmpty ? null : best;
         });
       }
     });
@@ -1608,12 +1613,21 @@ class _PlayerScreenState extends State<PlayerScreen>
         head(tr('Subtitle')),
         radio(tr('Disable'), !_subsOn || _cues.isEmpty,
             () => setState(() => _subsOn = false)),
-        if (_cues.isNotEmpty)
-          radio(
-              _name(_subFile ?? tr('Subtitle file')),
-              _subsOn,
-              () => setState(() => _subsOn = true))
-        else
+        for (final f in _subChoices)
+          radio(_name(f), _subsOn && _cues.isNotEmpty && _subFile == f,
+              () async {
+            final cues = await readSubtitleFile(f);
+            if (!mounted) return;
+            setState(() {
+              if (cues.isNotEmpty) {
+                _cues = cues;
+                _subFile = f;
+                _subsOn = true;
+              }
+            });
+            if (cues.isEmpty) _showHud(Icons.subtitles_off_rounded, tr('Could not read this subtitle'));
+          }),
+        if (_subChoices.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(

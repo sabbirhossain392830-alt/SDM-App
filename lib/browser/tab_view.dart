@@ -211,6 +211,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           return;
         }
         if (browser.darkPages) c.evaluateJavascript(source: BrowserController.darkOnJs);
+        browser.showBar(); // a new page starts with the bar in view
         if (url != null) tab.setUrl(url.toString());
         if (tab.incognito && url != null) {
           browser.noteIncognitoPage(url.toString());
@@ -232,6 +233,9 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
             tab.isLoading = p < 100;
           });
         }
+      },
+      onScrollChanged: (c, x, y) {
+        if (browser.current == tab) browser.onPageScroll(y);
       },
       onUpdateVisitedHistory: (c, url, isReload) {
         if (url != null) tab.setUrl(url.toString());

@@ -312,14 +312,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final showMedia =
         browser.captureMedia && !t.showHome && t.media.isNotEmpty;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      resizeToAvoidBottomInset: true,
-      drawer: TabsDrawer(
-        browser: browser,
-        onClose: () => _scaffoldKey.currentState?.closeDrawer(),
-      ),
-      appBar: AppBar(
+    final topBar = AppBar(
         automaticallyImplyLeading: false,
         toolbarHeight: 60,
         titleSpacing: 0,
@@ -366,8 +359,50 @@ class _BrowserScreenState extends State<BrowserScreen> {
                       minHeight: 3, backgroundColor: Colors.transparent))
               : const SizedBox(height: 3),
         ),
+      );
+
+    return Scaffold(
+      key: _scaffoldKey,
+      resizeToAvoidBottomInset: true,
+      drawer: TabsDrawer(
+        browser: browser,
+        onClose: () => _scaffoldKey.currentState?.closeDrawer(),
       ),
-      body: Stack(
+      body: Column(
+        children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: browser.barHidden,
+            builder: (context, hid, _) {
+              final hidden = hid &&
+                  browser.hideBarOnScroll &&
+                  !t.showHome &&
+                  !_editing &&
+                  !_findVisible &&
+                  t.error == null;
+              final top = MediaQuery.of(context).padding.top;
+              final full = top + 63;
+              final bg = Theme.of(context).appBarTheme.backgroundColor ??
+                  Theme.of(context).colorScheme.surface;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 170),
+                curve: Curves.easeOutCubic,
+                height: hidden ? top : full,
+                color: bg,
+                clipBehavior: Clip.hardEdge,
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: full,
+                  maxHeight: full,
+                  child: topBar,
+                ),
+              );
+            },
+          ),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: Stack(
         children: [
           Column(
             children: [
@@ -400,6 +435,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 onDownload: _handleDownload,
               ),
             ),
+        ],
+      ),
+            ),
+          ),
         ],
       ),
     );
