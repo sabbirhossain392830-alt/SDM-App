@@ -313,6 +313,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         browser.captureMedia && !t.showHome && t.media.isNotEmpty;
 
     final topBar = AppBar(
+        primary: false,
         automaticallyImplyLeading: false,
         toolbarHeight: 60,
         titleSpacing: 0,
@@ -368,41 +369,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
         browser: browser,
         onClose: () => _scaffoldKey.currentState?.closeDrawer(),
       ),
-      body: Column(
-        children: [
-          ValueListenableBuilder<bool>(
-            valueListenable: browser.barHidden,
-            builder: (context, hid, _) {
-              final hidden = hid &&
-                  browser.hideBarOnScroll &&
-                  !t.showHome &&
-                  !_editing &&
-                  !_findVisible &&
-                  t.error == null;
-              final top = MediaQuery.of(context).padding.top;
-              final full = top + 63;
-              final bg = Theme.of(context).appBarTheme.backgroundColor ??
-                  Theme.of(context).colorScheme.surface;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 170),
-                curve: Curves.easeOutCubic,
-                height: hidden ? top : full,
-                color: bg,
-                clipBehavior: Clip.hardEdge,
-                child: OverflowBox(
-                  alignment: Alignment.topCenter,
-                  minHeight: full,
-                  maxHeight: full,
-                  child: topBar,
-                ),
-              );
-            },
-          ),
-          Expanded(
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
-              child: Stack(
+      body: _slidingBar(
+        topBar,
+        t,
+        MediaQuery.removePadding(
+          context: context,
+          removeTop: true,
+          child: Stack(
         children: [
           Column(
             children: [
@@ -437,10 +410,71 @@ class _BrowserScreenState extends State<BrowserScreen> {
             ),
         ],
       ),
-            ),
-          ),
-        ],
+        ),
       ),
+    );
+  }
+
+  /// The address bar slides away by moving, not by resizing the page: the
+  /// WebView is only resized once at the start / end, never while it glides.
+  Widget _slidingBar(Widget topBar, BrowserTab t, Widget content) {
+    const barH = 63.0;
+    final top = MediaQuery.of(context).padding.top;
+    final bg = Theme.of(context).appBarTheme.backgroundColor ??
+        Theme.of(context).colorScheme.surface;
+    return ValueListenableBuilder<bool>(
+      valueListenable: browser.barHidden,
+      builder: (context, hid, _) {
+        final hidden = hid &&
+            browser.hideBarOnScroll &&
+            !t.showHome &&
+            !_editing &&
+            !_findVisible &&
+            t.error == null;
+        return TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: hidden ? 0.0 : 1.0),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          child: content,
+          builder: (context, v, child) {
+            final docked = v >= 1.0;
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                // the page: full size while moving, below the bar when docked
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  top: top + (docked ? barH : 0),
+                  child: Transform.translate(
+                    offset: Offset(0, docked ? 0 : v * barH),
+                    child: child,
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: top,
+                  height: barH,
+                  child: Transform.translate(
+                    offset: Offset(0, -(1 - v) * barH),
+                    child: topBar,
+                  ),
+                ),
+                // the status bar strip stays
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: top,
+                  child: ColoredBox(color: bg),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
