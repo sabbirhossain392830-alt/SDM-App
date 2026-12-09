@@ -12,6 +12,7 @@ import '../screens/home_hero.dart';
 import 'link_menu.dart';
 import 'page_dialogs.dart';
 import '../l10n.dart';
+import 'external_link.dart';
 
 /// Renders one tab: its WebView (kept alive underneath), the homepage overlay
 /// and the error page.
@@ -346,9 +347,19 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           return NavigationActionPolicy.ALLOW;
         }
         const ok = {'about', 'data', 'blob', 'javascript', 'file'};
-        return ok.contains(scheme)
-            ? NavigationActionPolicy.ALLOW
-            : NavigationActionPolicy.CANCEL;
+        if (ok.contains(scheme)) return NavigationActionPolicy.ALLOW;
+        // another app's link: only after a real tap (ads redirect by script)
+        if (action.hasGesture == true &&
+            action.isForMainFrame &&
+            scheme != 'content' &&
+            mounted) {
+          openInOtherApp(context, u.toString()).then((fb) {
+            if (fb != null && mounted) {
+              tab.controller?.loadUrl(urlRequest: URLRequest(url: WebUri(fb)));
+            }
+          });
+        }
+        return NavigationActionPolicy.CANCEL;
       },
       onCreateWindow: (c, action) async {
         // a page that opens windows by itself (ad pop-ups) gets none; links the

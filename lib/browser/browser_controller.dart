@@ -336,6 +336,7 @@ class BrowserController extends ChangeNotifier {
 
   // --- toolbar that slides away while reading, like Chrome
   bool hideBarOnScroll = true;
+  int textZoom = 100; // page text size in %
   final ValueNotifier<bool> barHidden = ValueNotifier(false);
   int _lastY = 0;
   double _acc = 0;
@@ -371,6 +372,18 @@ class BrowserController extends ChangeNotifier {
     } else if (_acc < -36) {
       _setBar(false);
     }
+  }
+
+  void previewTextZoom(int v) {
+    textZoom = v;
+    notifyListeners();
+  }
+
+  Future<void> setTextZoom(int v) async {
+    textZoom = v;
+    notifyListeners();
+    await _applySettings();
+    await save();
   }
 
   Future<void> setHideBarOnScroll(bool v) async {
@@ -427,6 +440,7 @@ class BrowserController extends ChangeNotifier {
     darkPages = p.getBool('b_darkPages') ?? false;
     dataSaver = p.getBool('b_dataSaver') ?? false;
     hideBarOnScroll = p.getBool('b_hideBar') ?? true;
+    textZoom = (p.getInt('b_textZoom') ?? 100).clamp(50, 250);
     httpsUpgrade = p.getBool('b_httpsUp') ?? true;
     themeMode = ThemeMode.values.firstWhere(
       (m) => m.name == p.getString('b_theme'),
@@ -502,6 +516,7 @@ class BrowserController extends ChangeNotifier {
     await p.setBool('b_darkPages', darkPages);
     await p.setBool('b_dataSaver', dataSaver);
     await p.setBool('b_hideBar', hideBarOnScroll);
+    await p.setInt('b_textZoom', textZoom);
     await p.setBool('b_httpsUp', httpsUpgrade);
     await p.setString('b_theme', themeMode.name);
     await p.setString(
@@ -817,6 +832,7 @@ class BrowserController extends ChangeNotifier {
         thirdPartyCookiesEnabled: true,
         domStorageEnabled: true,
         blockNetworkImage: dataSaver,
+        textZoom: textZoom,
         preferredContentMode: desktopMode
             ? UserPreferredContentMode.DESKTOP
             : UserPreferredContentMode.RECOMMENDED,

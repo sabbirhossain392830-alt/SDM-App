@@ -427,6 +427,21 @@ class BrowserSettingsScreen extends StatelessWidget {
               value: browser.hideBarOnScroll,
               onChanged: browser.setHideBarOnScroll,
             ),
+            ListTile(
+              title: Row(children: [
+                const Expanded(child: T('Text size')),
+                Text('${browser.textZoom}%'),
+              ]),
+              subtitle: Slider(
+                min: 70,
+                max: 200,
+                divisions: 13,
+                value: browser.textZoom.clamp(70, 200).toDouble(),
+                label: '${browser.textZoom}%',
+                onChanged: (v) => browser.previewTextZoom(v.round()),
+                onChangeEnd: (v) => browser.setTextZoom(v.round()),
+              ),
+            ),
             SwitchListTile(
               title: const T('Dark pages'),
               subtitle: const T('Shows web pages with a dark background'),
