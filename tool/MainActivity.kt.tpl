@@ -218,6 +218,88 @@ class MainActivity : FlutterActivity() {
 
         // Unpacks .7z and .rar files (zip is done in Dart).
         MethodChannel(messenger, "drom/archive").setMethodCallHandler { call, result ->
+            if (call.method == "audio") {
+                // Copies the sound of a video into its own file, no re-encoding:
+                // AAC -> .m4a, MP3 -> .mp3, Opus -> .ogg
+                val src = call.argument<String>("path") ?: ""
+                val dst = call.argument<String>("out") ?: ""
+                Thread {
+                    var outPath: String? = null
+                    var err: String? = null
+                    var outFile: java.io.File? = null
+                    val ex = android.media.MediaExtractor()
+                    try {
+                        ex.setDataSource(src)
+                        var track = -1
+                        var fmt: android.media.MediaFormat? = null
+                        for (i in 0 until ex.trackCount) {
+                            val f = ex.getTrackFormat(i)
+                            val m = f.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                            if (m.startsWith("audio/")) { track = i; fmt = f; break }
+                        }
+                        if (track < 0 || fmt == null) {
+                            err = "noaudio"
+                        } else {
+                            ex.selectTrack(track)
+                            val mime = fmt.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                            val buf = java.nio.ByteBuffer.allocate(1 shl 20)
+                            if (mime == "audio/mpeg") {
+                                outFile = java.io.File("$dst.mp3")
+                                java.io.FileOutputStream(outFile).use { os ->
+                                    while (true) {
+                                        buf.clear()
+                                        val n = ex.readSampleData(buf, 0)
+                                        if (n < 0) break
+                                        val bytes = ByteArray(n)
+                                        buf.rewind()
+                                        buf.get(bytes, 0, n)
+                                        os.write(bytes)
+                                        ex.advance()
+                                    }
+                                }
+                            } else if (mime == "audio/mp4a-latm" ||
+                                (mime == "audio/opus" && Build.VERSION.SDK_INT >= 29)) {
+                                val aac = mime == "audio/mp4a-latm"
+                                outFile = java.io.File(if (aac) "$dst.m4a" else "$dst.ogg")
+                                val mux = android.media.MediaMuxer(
+                                    outFile.path,
+                                    if (aac) android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+                                    else android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
+                                val ti = mux.addTrack(fmt)
+                                mux.start()
+                                val info = android.media.MediaCodec.BufferInfo()
+                                try {
+                                    while (true) {
+                                        buf.clear()
+                                        val n = ex.readSampleData(buf, 0)
+                                        if (n < 0) break
+                                        val key = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
+                                            android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                                        info.set(0, n, ex.sampleTime, key)
+                                        mux.writeSampleData(ti, buf, info)
+                                        ex.advance()
+                                    }
+                                } finally {
+                                    try { mux.stop() } catch (_: Exception) {}
+                                    mux.release()
+                                }
+                            } else {
+                                err = "unsupported"
+                            }
+                            if (err == null) outPath = outFile?.path
+                        }
+                    } catch (t: Throwable) {
+                        err = "error"
+                    } finally {
+                        try { ex.release() } catch (_: Exception) {}
+                    }
+                    if (err != null) { try { outFile?.delete() } catch (_: Exception) {} }
+                    Handler(Looper.getMainLooper()).post {
+                        if (err == null) result.success(outPath) else result.error(err!!, err, null)
+                    }
+                }.start()
+                return@setMethodCallHandler
+            }
             if (call.method != "extract") {
                 result.notImplemented()
                 return@setMethodCallHandler

@@ -422,6 +422,12 @@ class BrowserSettingsScreen extends StatelessWidget {
               onChanged: browser.setBlockGambling,
             ),
             SwitchListTile(
+              title: const T('Hide toolbar while scrolling'),
+              subtitle: const T('The address bar slides away when you scroll down and comes back when you scroll up'),
+              value: browser.hideBarOnScroll,
+              onChanged: browser.setHideBarOnScroll,
+            ),
+            SwitchListTile(
               title: const T('Dark pages'),
               subtitle: const T('Shows web pages with a dark background'),
               value: browser.darkPages,

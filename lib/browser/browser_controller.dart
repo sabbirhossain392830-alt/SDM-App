@@ -333,6 +333,52 @@ class BrowserController extends ChangeNotifier {
   bool desktopMode = false;
   bool darkPages = false;
   bool dataSaver = false;
+
+  // --- toolbar that slides away while reading, like Chrome
+  bool hideBarOnScroll = true;
+  final ValueNotifier<bool> barHidden = ValueNotifier(false);
+  int _lastY = 0;
+  double _acc = 0;
+  DateTime _barLock = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _setBar(bool hidden) {
+    if (barHidden.value == hidden) return;
+    barHidden.value = hidden;
+    // the page changes size now: ignore the scroll jump that follows
+    _barLock = DateTime.now().add(const Duration(milliseconds: 450));
+    _acc = 0;
+  }
+
+  void showBar() => _setBar(false);
+
+  /// Fed with the page's scroll position. Down far enough hides the bar,
+  /// a pull back up (or the very top) brings it back.
+  void onPageScroll(int y) {
+    if (!hideBarOnScroll) return;
+    final d = y - _lastY;
+    _lastY = y;
+    if (DateTime.now().isBefore(_barLock)) return;
+    if (y <= 4) {
+      _setBar(false);
+      return;
+    }
+    if (d == 0) return;
+    // a change of direction starts counting again
+    if ((d > 0) != (_acc > 0)) _acc = 0;
+    _acc += d;
+    if (_acc > 60 && y > 120) {
+      _setBar(true);
+    } else if (_acc < -36) {
+      _setBar(false);
+    }
+  }
+
+  Future<void> setHideBarOnScroll(bool v) async {
+    hideBarOnScroll = v;
+    if (!v) barHidden.value = false;
+    notifyListeners();
+    await save();
+  }
   bool httpsUpgrade = true;
 
   /// Hosts where https did not work: they stay on http.
@@ -380,6 +426,7 @@ class BrowserController extends ChangeNotifier {
     desktopMode = p.getBool('b_desktop') ?? false;
     darkPages = p.getBool('b_darkPages') ?? false;
     dataSaver = p.getBool('b_dataSaver') ?? false;
+    hideBarOnScroll = p.getBool('b_hideBar') ?? true;
     httpsUpgrade = p.getBool('b_httpsUp') ?? true;
     themeMode = ThemeMode.values.firstWhere(
       (m) => m.name == p.getString('b_theme'),
@@ -454,6 +501,7 @@ class BrowserController extends ChangeNotifier {
     await p.setBool('b_desktop', desktopMode);
     await p.setBool('b_darkPages', darkPages);
     await p.setBool('b_dataSaver', dataSaver);
+    await p.setBool('b_hideBar', hideBarOnScroll);
     await p.setBool('b_httpsUp', httpsUpgrade);
     await p.setString('b_theme', themeMode.name);
     await p.setString(
@@ -585,6 +633,7 @@ class BrowserController extends ChangeNotifier {
     if (i < 0 || i >= tabs.length || i == active) return;
     if (active < tabs.length) _touch(tabs[active].id);
     active = i;
+    barHidden.value = false;
     saveTabs();
     notifyListeners();
   }

@@ -1,0 +1,246 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../download_manager.dart';
+import '../l10n.dart';
+import '../models.dart';
+import '../theme.dart';
+
+class _Row {
+  final DownloadItem item;
+  final int size;
+  final DateTime when;
+  _Row(this.item, this.size, this.when);
+}
+
+/// How much room the downloads take, biggest first, and a quick way to
+/// delete old or large files in one go.
+class StorageScreen extends StatefulWidget {
+  const StorageScreen({super.key});
+
+  @override
+  State<StorageScreen> createState() => _StorageScreenState();
+}
+
+class _StorageScreenState extends State<StorageScreen> {
+  final dm = DownloadManager.instance;
+  List<_Row> _rows = const [];
+  bool _loading = true;
+  String _filter = 'all'; // all / video / audio / other
+  final Set<String> _sel = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  static String _kind(String name) {
+    final e = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    if (const ['mp4', 'mkv', 'webm', 'avi', 'mov', '3gp', 'ts', 'flv', 'm4v']
+        .contains(e)) {
+      return 'video';
+    }
+    if (const ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'].contains(e)) {
+      return 'audio';
+    }
+    return 'other';
+  }
+
+  Future<void> _load() async {
+    final rows = <_Row>[];
+    for (final it in List<DownloadItem>.of(dm.items)) {
+      if (it.status != DlStatus.completed) continue;
+      try {
+        final st = await File(it.savePath).stat();
+        if (st.type == FileSystemEntityType.notFound) continue;
+        rows.add(_Row(it, st.size, st.modified));
+      } catch (_) {}
+    }
+    rows.sort((a, b) => b.size.compareTo(a.size));
+    if (!mounted) return;
+    setState(() {
+      _rows = rows;
+      _loading = false;
+      _sel.removeWhere((id) => !rows.any((r) => r.item.id == id));
+    });
+  }
+
+  int _sum(Iterable<_Row> r) => r.fold(0, (a, b) => a + b.size);
+
+  String _age(DateTime d) {
+    final days = DateTime.now().difference(d).inDays;
+    if (days < 1) return tr('Today');
+    if (days < 30) return '$days ${tr('days ago')}';
+    if (days < 365) return '${days ~/ 30} ${tr('months ago')}';
+    return '${days ~/ 365} ${tr('years ago')}';
+  }
+
+  Future<void> _deleteSelected() async {
+    final chosen = [for (final r in _rows) if (_sel.contains(r.item.id)) r];
+    if (chosen.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${tr('Delete')} ${chosen.length} ${tr('files')}?'),
+        content: Text(
+            '${formatBytes(_sum(chosen))} ${tr('will be freed. The files are deleted from your phone.')}'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const T('Cancel')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const T('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _loading = true);
+    await dm.removeMany([for (final r in chosen) r.item], deleteFiles: true);
+    _sel.clear();
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final shown = _filter == 'all'
+        ? _rows
+        : [for (final r in _rows) if (_kind(r.item.fileName) == _filter) r];
+    final total = _sum(_rows);
+    final vid = _sum(_rows.where((r) => _kind(r.item.fileName) == 'video'));
+    final aud = _sum(_rows.where((r) => _kind(r.item.fileName) == 'audio'));
+    final oth = total - vid - aud;
+    final picked = [for (final r in _rows) if (_sel.contains(r.item.id)) r];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const T('Storage'),
+        actions: [
+          if (shown.isNotEmpty)
+            TextButton(
+              onPressed: () => setState(() {
+                final all = shown.every((r) => _sel.contains(r.item.id));
+                for (final r in shown) {
+                  all ? _sel.remove(r.item.id) : _sel.add(r.item.id);
+                }
+              }),
+              child: const T('Select all'),
+            ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(formatBytes(total),
+                          style: const TextStyle(
+                              fontSize: 30, fontWeight: FontWeight.w800)),
+                      Text('${_rows.length} ${tr('files')} · ${tr('used by SDM downloads')}',
+                          style: TextStyle(color: cs.onSurfaceVariant)),
+                      const SizedBox(height: 12),
+                      if (total > 0)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: SizedBox(
+                            height: 10,
+                            child: Row(children: [
+                              if (vid > 0)
+                                Expanded(
+                                    flex: (vid * 1000 ~/ total).clamp(1, 1000),
+                                    child: Container(
+                                        color: const Color(0xFFEF4444))),
+                              if (aud > 0)
+                                Expanded(
+                                    flex: (aud * 1000 ~/ total).clamp(1, 1000),
+                                    child: Container(
+                                        color: const Color(0xFF8B5CF6))),
+                              if (oth > 0)
+                                Expanded(
+                                    flex: (oth * 1000 ~/ total).clamp(1, 1000),
+                                    child: Container(
+                                        color: const Color(0xFF64748B))),
+                            ]),
+                          ),
+                        ),
+                    ]),
+              ),
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final f in [
+                      ('all', 'All', total),
+                      ('video', 'Video', vid),
+                      ('audio', 'Audio', aud),
+                      ('other', 'Other', oth),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8, top: 6, bottom: 6),
+                        child: ChoiceChip(
+                          label: Text('${tr(f.$2)} · ${formatBytes(f.$3)}'),
+                          selected: _filter == f.$1,
+                          onSelected: (_) => setState(() => _filter = f.$1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: shown.isEmpty
+                    ? Center(
+                        child: T('Nothing here',
+                            style: TextStyle(color: cs.onSurfaceVariant)))
+                    : ListView.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) {
+                          final r = shown[i];
+                          final k = FileKind.of(r.item.fileName);
+                          final on = _sel.contains(r.item.id);
+                          return CheckboxListTile(
+                            value: on,
+                            onChanged: (v) => setState(() =>
+                                v == true ? _sel.add(r.item.id) : _sel.remove(r.item.id)),
+                            controlAffinity: ListTileControlAffinity.trailing,
+                            secondary: Icon(k.icon, color: k.color),
+                            title: Text(r.item.fileName,
+                                maxLines: 2, overflow: TextOverflow.ellipsis),
+                            subtitle:
+                                Text('${formatBytes(r.size)} · ${_age(r.when)}'),
+                          );
+                        },
+                      ),
+              ),
+              if (picked.isNotEmpty)
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: cs.error,
+                            padding: const EdgeInsets.symmetric(vertical: 14)),
+                        onPressed: _deleteSelected,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: Text(
+                            '${tr('Delete')} ${picked.length} · ${formatBytes(_sum(picked))}'),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+    );
+  }
+}

@@ -1,4 +1,5 @@
 
+import '../audio_extract.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -321,6 +322,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 title: const T('Open in another app'),
                 onTap: () => Navigator.pop(ctx, 'external'),
               ),
+            if (d.status == DlStatus.completed && isVideoFile(d.savePath))
+              ListTile(
+                leading: const Icon(Icons.music_note_rounded),
+                title: const T('Extract audio'),
+                subtitle: const T('Save the sound as a separate music file'),
+                onTap: () => Navigator.pop(ctx, 'audio'),
+              ),
             ListTile(
               leading: const Icon(Icons.refresh_rounded),
               title: const T('Redownload'),
@@ -356,6 +364,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } else if (choice == 'external') {
       await openExternal(d.savePath);
+    } else if (choice == 'audio') {
+      await extractAudio(d.savePath);
     } else if (choice == 'redo') {
       await _redownload(d);
     } else if (choice == 'remove') {
