@@ -525,4 +525,5 @@ const Map<String, String> _bn = {
   'Built-in': 'ভিডিওর ভেতরের',
   'Duplicate tab': 'ট্যাব কপি করুন',
   'Move to top': 'সবার উপরে নিন',
+  'Pull down to try again': 'নিচে টেনেও আবার চেষ্টা করা যায়',
 };
