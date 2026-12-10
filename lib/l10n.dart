@@ -526,4 +526,5 @@ const Map<String, String> _bn = {
   'Duplicate tab': 'ট্যাব কপি করুন',
   'Move to top': 'সবার উপরে নিন',
   'Pull down to try again': 'নিচে টেনেও আবার চেষ্টা করা যায়',
+  'This site is slow to answer': 'সাইটটি সাড়া দিতে দেরি করছে',
 };
