@@ -1,5 +1,7 @@
 import '../pull_refresh.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'browser_controller.dart';
 import 'browser_tab.dart';
@@ -53,22 +55,42 @@ class _TabsDrawerState extends State<TabsDrawer> {
                       ? Center(
                           child: T('No matching tabs',
                               style: TextStyle(color: cs.outline)))
-                      : PullRefresh(child: ListView.builder(controller: _sc, physics: kPullPhysics, 
+                      : PullRefresh(
+                          child: ReorderableListView.builder(
+                          scrollController: _sc,
+                          physics: kPullPhysics,
+                          buildDefaultDragHandles: false,
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
                           itemCount: indices.length,
+                          onReorder: (o, n) {
+                            // dragging is only on while the list is not filtered
+                            if (q.isNotEmpty) return;
+                            if (n > o) n--;
+                            b.moveTab(o, n);
+                          },
                           itemBuilder: (_, k) {
                             final i = indices[k];
-                            return _TabTile(
-                              key: ValueKey(b.tabs[i].id),
-                              tab: b.tabs[i],
-                              number: i + 1,
-                              active: i == b.active,
-                              onTap: () {
-                                b.switchTo(i);
-                                widget.onClose();
-                              },
-                              onClose: () => b.closeTab(i),
+                            final tab = b.tabs[i];
+                            return Dismissible(
+                              key: ValueKey(tab.id),
+                              background: _swipeBg(cs, Alignment.centerLeft),
+                              secondaryBackground:
+                                  _swipeBg(cs, Alignment.centerRight),
+                              onDismissed: (_) =>
+                                  b.closeTab(b.tabs.indexOf(tab)),
+                              child: _TabTile(
+                                tab: tab,
+                                number: i + 1,
+                                dragIndex: q.isEmpty ? k : null,
+                                active: i == b.active,
+                                onTap: () {
+                                  b.switchTo(i);
+                                  widget.onClose();
+                                },
+                                onClose: () => b.closeTab(i),
+                                onLongPress: () => _tabMenu(tab),
+                              ),
                             );
                           },
                         )),
@@ -81,6 +103,119 @@ class _TabsDrawerState extends State<TabsDrawer> {
         ),
       ),
     );
+  }
+
+  Widget _swipeBg(ColorScheme cs, Alignment al) => Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        alignment: al,
+        decoration: BoxDecoration(
+          color: cs.errorContainer,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(Icons.close_rounded, color: cs.onErrorContainer),
+      );
+
+  Future<void> _confirmCloseAll() async {
+    if (b.tabs.length <= 1) {
+      b.closeAllTabs();
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${tr('Close all tabs')} (${b.tabs.length})?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const T('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const T('Close all tabs')),
+        ],
+      ),
+    );
+    if (ok == true) b.closeAllTabs();
+  }
+
+  /// Long-press on a tab: the usual things to do with it.
+  Future<void> _tabMenu(BrowserTab tab) async {
+    final hasUrl = tab.url.startsWith('http');
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(tab.displayTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          ),
+          if (hasUrl)
+            ListTile(
+              leading: const Icon(Icons.copy_all_outlined),
+              title: const T('Duplicate tab'),
+              onTap: () => Navigator.pop(ctx, 'dup'),
+            ),
+          if (hasUrl)
+            ListTile(
+              leading: const Icon(Icons.link_rounded),
+              title: const T('Copy Link'),
+              onTap: () => Navigator.pop(ctx, 'copy'),
+            ),
+          if (hasUrl)
+            ListTile(
+              leading: const Icon(Icons.share_outlined),
+              title: const T('Share'),
+              onTap: () => Navigator.pop(ctx, 'share'),
+            ),
+          if (b.tabs.indexOf(tab) > 0)
+            ListTile(
+              leading: const Icon(Icons.vertical_align_top_rounded),
+              title: const T('Move to top'),
+              onTap: () => Navigator.pop(ctx, 'top'),
+            ),
+          if (b.tabs.length > 1)
+            ListTile(
+              leading: const Icon(Icons.layers_clear_outlined),
+              title: const T('Close other tabs'),
+              onTap: () => Navigator.pop(ctx, 'others'),
+            ),
+          ListTile(
+            leading: Icon(Icons.close_rounded,
+                color: Theme.of(ctx).colorScheme.error),
+            title: const T('Close tab'),
+            onTap: () => Navigator.pop(ctx, 'close'),
+          ),
+        ]),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    final i = b.tabs.indexOf(tab);
+    switch (choice) {
+      case 'dup':
+        b.newTab(url: tab.url, activate: false, incognito: tab.incognito);
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: tab.url));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 2),
+              content: Text(tr('Link copied'))));
+        }
+      case 'share':
+        Share.share(tab.url);
+      case 'top':
+        b.moveTab(i, 0);
+      case 'others':
+        b.switchTo(i);
+        b.closeOtherTabs();
+      case 'close':
+        b.closeTab(i);
+    }
   }
 
   Widget _header(ColorScheme cs) {
@@ -114,9 +249,24 @@ class _TabsDrawerState extends State<TabsDrawer> {
       child: Row(children: [
         Icon(Icons.view_list_rounded, color: cs.primary),
         const SizedBox(width: 12),
-        const Expanded(
-          child: T('Tabs',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+        Expanded(
+          child: Row(children: [
+            const T('Tabs',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text('${b.tabs.length}',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onPrimaryContainer)),
+            ),
+          ]),
         ),
         IconButton(
           tooltip: tr('Previous tab'),
@@ -147,7 +297,7 @@ class _TabsDrawerState extends State<TabsDrawer> {
               case 'others':
                 b.closeOtherTabs();
               case 'all':
-                b.closeAllTabs();
+                _confirmCloseAll();
               case 'reopen':
                 b.reopenClosedTab();
                 widget.onClose();
@@ -215,6 +365,8 @@ class _TabTile extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final VoidCallback onClose;
+  final VoidCallback onLongPress;
+  final int? dragIndex; // null: no dragging (list is filtered)
 
   const _TabTile({
     super.key,
@@ -223,6 +375,8 @@ class _TabTile extends StatelessWidget {
     required this.active,
     required this.onTap,
     required this.onClose,
+    required this.onLongPress,
+    this.dragIndex,
   });
 
   @override
@@ -253,17 +407,12 @@ class _TabTile extends StatelessWidget {
               children: [
                 InkWell(
                   onTap: onTap,
+                  onLongPress: onLongPress,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
                     child: Row(
                       children: [
-                        SizedBox(
-                          width: 22,
-                          child: Text('$number',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: active ? cs.primary : cs.outline)),
-                        ),
+                        _numberHandle(cs),
                         _favicon(cs),
                         const SizedBox(width: 10),
                         Expanded(
@@ -318,6 +467,23 @@ class _TabTile extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// The tab number; pressing and dragging it moves the tab up or down.
+  Widget _numberHandle(ColorScheme cs) {
+    final n = SizedBox(
+      width: 26,
+      height: 40,
+      child: Center(
+        child: Text('$number',
+            style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: active ? cs.primary : cs.outline)),
+      ),
+    );
+    return dragIndex == null
+        ? n
+        : ReorderableDragStartListener(index: dragIndex!, child: n);
   }
 
   Widget _favicon(ColorScheme cs) {

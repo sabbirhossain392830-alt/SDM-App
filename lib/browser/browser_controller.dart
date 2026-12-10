@@ -695,6 +695,19 @@ class BrowserController extends ChangeNotifier {
     newTab(url: closedUrls.removeLast());
   }
 
+  /// Drag-to-reorder in the tab list. The open page stays the open page.
+  void moveTab(int from, int to) {
+    if (from < 0 || from >= tabs.length) return;
+    to = to.clamp(0, tabs.length - 1);
+    if (from == to) return;
+    final cur = active < tabs.length ? tabs[active] : null;
+    final t = tabs.removeAt(from);
+    tabs.insert(to, t);
+    if (cur != null) active = tabs.indexOf(cur);
+    saveTabs();
+    notifyListeners();
+  }
+
   void closeTabById(String id) => closeTab(tabs.indexWhere((t) => t.id == id));
 
   /// The screen showing the WebViews is being destroyed.

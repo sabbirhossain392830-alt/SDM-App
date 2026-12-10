@@ -523,4 +523,6 @@ const Map<String, String> _bn = {
   'Text size': 'লেখার সাইজ',
   'Print / Save as PDF': 'প্রিন্ট / PDF হিসেবে সেভ',
   'Built-in': 'ভিডিওর ভেতরের',
+  'Duplicate tab': 'ট্যাব কপি করুন',
+  'Move to top': 'সবার উপরে নিন',
 };
