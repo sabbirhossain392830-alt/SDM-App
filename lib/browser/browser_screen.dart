@@ -430,6 +430,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
             !t.showHome &&
             !_editing &&
             !_findVisible &&
+            // a page that is still opening always shows its address bar
+            !(t.isLoading && !t.everLoaded) &&
             t.error == null;
         return TweenAnimationBuilder<double>(
           tween: Tween<double>(end: hidden ? 0.0 : 1.0),
