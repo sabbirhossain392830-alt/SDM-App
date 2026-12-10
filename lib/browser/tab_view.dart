@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
@@ -49,18 +50,17 @@ class TabView extends StatelessWidget {
             // a tab that is still opening its first page: a calm cover with
             // the site name instead of a white (or flashing) blank
             Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: (!tab.showHome &&
-                          tab.error == null &&
-                          !tab.everLoaded &&
-                          tab.isLoading &&
-                          tab.url.startsWith('http') &&
-                          tab.progress < 35)
-                      ? _OpeningCover(key: const ValueKey('cover'), tab: tab)
-                      : const SizedBox.shrink(key: ValueKey('nocover')),
-                ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: (!tab.showHome &&
+                        tab.error == null &&
+                        !tab.everLoaded &&
+                        tab.isLoading &&
+                        tab.url.startsWith('http') &&
+                        tab.progress < 60)
+                    ? _OpeningCover(key: const ValueKey('cover'), tab: tab)
+                    : const IgnorePointer(
+                        key: ValueKey('nocover'), child: SizedBox.shrink()),
               ),
             ),
             if (tab.error != null && !tab.showHome)
@@ -283,6 +283,10 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
             tab.isLoading = p < 100;
           });
         }
+      },
+      // the first picture of the page is on screen: the cover can go
+      onPageCommitVisible: (c, url) {
+        if (!tab.everLoaded) tab.update(() => tab.everLoaded = true);
       },
       onScrollChanged: (c, x, y) {
         if (browser.current == tab) browser.onPageScroll(y);
@@ -611,7 +615,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           try{
             var cl=parseInt(resp.headers.get('content-length')||'0');
             var ct=(resp.headers.get('content-type')||'').toLowerCase();
-            if(cl>0&&cl<300000&&!/^(image|video|audio)\//.test(ct)){
+            if(cl>0&&cl<300000&&!/^(image|video|audio|font)\//.test(ct)&&!/json|html|css|javascript|xml/.test(ct)){
               var ru=resp.url||u;
               resp.clone().text().then(function(t){byBody('text',t,ru);}).catch(function(){});
             }
@@ -769,9 +773,34 @@ class _ErrorView extends StatelessWidget {
 }
 
 /// Shown over a tab while its very first page is starting to load.
-class _OpeningCover extends StatelessWidget {
+class _OpeningCover extends StatefulWidget {
   final BrowserTab tab;
   const _OpeningCover({super.key, required this.tab});
+
+  @override
+  State<_OpeningCover> createState() => _OpeningCoverState();
+}
+
+class _OpeningCoverState extends State<_OpeningCover> {
+  bool _slow = false;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    // a slow site: say so and offer a fresh try instead of waiting silently
+    _t = Timer(const Duration(seconds: 9), () {
+      if (mounted) setState(() => _slow = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  BrowserTab get tab => widget.tab;
 
   @override
   Widget build(BuildContext context) {
@@ -812,6 +841,25 @@ class _OpeningCover extends StatelessWidget {
                 child: const LinearProgressIndicator(minHeight: 4),
               ),
             ),
+            if (_slow) ...[
+              const SizedBox(height: 18),
+              Text(tr('This site is slow to answer'),
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  setState(() => _slow = false);
+                  _t?.cancel();
+                  _t = Timer(const Duration(seconds: 9), () {
+                    if (mounted) setState(() => _slow = true);
+                  });
+                  tab.controller
+                      ?.loadUrl(urlRequest: URLRequest(url: WebUri(tab.url)));
+                },
+                icon: const Icon(Icons.refresh_rounded),
+                label: const T('Try again'),
+              ),
+            ],
           ],
         ),
       ),
