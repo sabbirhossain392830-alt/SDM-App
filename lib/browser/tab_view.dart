@@ -784,12 +784,21 @@ class _OpeningCover extends StatefulWidget {
 class _OpeningCoverState extends State<_OpeningCover> {
   bool _slow = false;
   Timer? _t;
+  Timer? _auto;
+
+  void _reload() => widget.tab.controller
+      ?.loadUrl(urlRequest: URLRequest(url: WebUri(widget.tab.url)));
 
   @override
   void initState() {
     super.initState();
-    // a slow site: say so and offer a fresh try instead of waiting silently
-    _t = Timer(const Duration(seconds: 9), () {
+    // nothing has come back after 6 s: the connection is probably stuck, so
+    // start again once by itself (a fresh connection often answers at once)
+    _auto = Timer(const Duration(seconds: 6), () {
+      if (mounted && widget.tab.progress < 10) _reload();
+    });
+    // still nothing: say so and offer a try, instead of waiting silently
+    _t = Timer(const Duration(seconds: 12), () {
       if (mounted) setState(() => _slow = true);
     });
   }
@@ -797,6 +806,7 @@ class _OpeningCoverState extends State<_OpeningCover> {
   @override
   void dispose() {
     _t?.cancel();
+    _auto?.cancel();
     super.dispose();
   }
 
@@ -850,11 +860,10 @@ class _OpeningCoverState extends State<_OpeningCover> {
                 onPressed: () {
                   setState(() => _slow = false);
                   _t?.cancel();
-                  _t = Timer(const Duration(seconds: 9), () {
+                  _t = Timer(const Duration(seconds: 12), () {
                     if (mounted) setState(() => _slow = true);
                   });
-                  tab.controller
-                      ?.loadUrl(urlRequest: URLRequest(url: WebUri(tab.url)));
+                  _reload();
                 },
                 icon: const Icon(Icons.refresh_rounded),
                 label: const T('Try again'),
