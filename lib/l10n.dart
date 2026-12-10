@@ -522,4 +522,5 @@ const Map<String, String> _bn = {
   'No app found to open this link': 'এই লিংক খোলার মতো কোনো অ্যাপ পাওয়া যায়নি',
   'Text size': 'লেখার সাইজ',
   'Print / Save as PDF': 'প্রিন্ট / PDF হিসেবে সেভ',
+  'Built-in': 'ভিডিওর ভেতরের',
 };

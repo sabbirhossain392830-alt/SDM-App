@@ -243,6 +243,92 @@ class MainActivity : FlutterActivity() {
 
         // Unpacks .7z and .rar files (zip is done in Dart).
         MethodChannel(messenger, "drom/archive").setMethodCallHandler { call, result ->
+            if (call.method == "subtracks") {
+                // subtitles stored inside the video file (mp4 tx3g, mkv srt / ass)
+                val src = call.argument<String>("path") ?: ""
+                Thread {
+                    val out = ArrayList<HashMap<String, Any>>()
+                    try {
+                        val probe = android.media.MediaExtractor()
+                        probe.setDataSource(src)
+                        val infos = ArrayList<Triple<Int, String, String>>()
+                        for (i in 0 until probe.trackCount) {
+                            val f = probe.getTrackFormat(i)
+                            val m = f.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                            if (m.startsWith("text/") || m == "application/x-subrip") {
+                                val lang = if (f.containsKey(android.media.MediaFormat.KEY_LANGUAGE))
+                                    (f.getString(android.media.MediaFormat.KEY_LANGUAGE) ?: "") else ""
+                                infos.add(Triple(i, m, lang))
+                            }
+                        }
+                        probe.release()
+                        var k = 0
+                        for ((idx, mime, lang) in infos) {
+                            if (k >= 6) break
+                            val ex = android.media.MediaExtractor()
+                            try {
+                                ex.setDataSource(src)
+                                ex.selectTrack(idx)
+                                val buf = java.nio.ByteBuffer.allocate(1 shl 16)
+                                val times = ArrayList<Long>()
+                                val texts = ArrayList<String>()
+                                while (true) {
+                                    buf.clear()
+                                    val sz = ex.readSampleData(buf, 0)
+                                    if (sz < 0) break
+                                    val t = ex.sampleTime / 1000
+                                    val bytes = ByteArray(sz)
+                                    buf.rewind()
+                                    buf.get(bytes, 0, sz)
+                                    var text = ""
+                                    if (mime == "text/3gpp-tt") {
+                                        if (sz >= 2) {
+                                            val len = ((bytes[0].toInt() and 0xff) shl 8) or (bytes[1].toInt() and 0xff)
+                                            if (len > 0 && 2 + len <= sz) text = String(bytes, 2, len, Charsets.UTF_8)
+                                        }
+                                    } else if (mime == "text/x-ssa") {
+                                        val s = String(bytes, Charsets.UTF_8)
+                                        var c = 0
+                                        var p = 0
+                                        while (c < 8 && p >= 0) {
+                                            p = s.indexOf(',', p)
+                                            if (p >= 0) { p++; c++ }
+                                        }
+                                        text = if (p >= 0 && c == 8) s.substring(p) else s
+                                    } else {
+                                        text = String(bytes, Charsets.UTF_8)
+                                    }
+                                    times.add(t)
+                                    texts.add(text)
+                                    if (times.size > 20000) break
+                                    ex.advance()
+                                }
+                                val cues = ArrayList<List<Any>>()
+                                for (j in times.indices) {
+                                    val tx = texts[j]
+                                    if (tx.isBlank()) continue
+                                    val next = if (j + 1 < times.size) times[j + 1] else times[j] + 4000L
+                                    val cap = times[j] + maxOf(2000L, tx.length * 90L)
+                                    val end = if (mime == "text/3gpp-tt") next else minOf(next, cap)
+                                    if (end > times[j]) cues.add(listOf<Any>(times[j], end, tx))
+                                }
+                                if (cues.isNotEmpty()) {
+                                    val mp = HashMap<String, Any>()
+                                    mp["label"] = if (lang.isNotEmpty()) lang else "Track ${k + 1}"
+                                    mp["cues"] = cues
+                                    out.add(mp)
+                                    k++
+                                }
+                            } catch (_: Throwable) {
+                            } finally {
+                                try { ex.release() } catch (_: Exception) {}
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    Handler(Looper.getMainLooper()).post { result.success(out) }
+                }.start()
+                return@setMethodCallHandler
+            }
             if (call.method == "audio") {
                 // Copies the sound of a video into its own file, no re-encoding:
                 // AAC -> .m4a, MP3 -> .mp3, Opus -> .ogg
