@@ -46,6 +46,23 @@ class TabView extends StatelessWidget {
                   onDownload: onDownload,
                 ),
               ),
+            // a tab that is still opening its first page: a calm cover with
+            // the site name instead of a white (or flashing) blank
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  child: (!tab.showHome &&
+                          tab.error == null &&
+                          !tab.everLoaded &&
+                          tab.isLoading &&
+                          tab.url.startsWith('http') &&
+                          tab.progress < 35)
+                      ? _OpeningCover(key: const ValueKey('cover'), tab: tab)
+                      : const SizedBox.shrink(key: ValueKey('nocover')),
+                ),
+              ),
+            ),
             if (tab.error != null && !tab.showHome)
               Positioned.fill(child: _ErrorView(tab: tab, browser: browser)),
             if (tab.showHome)
@@ -170,8 +187,23 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           await _pull.endRefreshing();
           return;
         }
+        final failed = tab.error != null;
         tab.update(() => tab.error = null);
-        await c.reload();
+        // a page that never loaded has nothing to reload: open its address
+        final cur = await c.getUrl();
+        if (failed || cur == null || cur.toString() == 'about:blank') {
+          if (tab.url.startsWith('http')) {
+            await c.loadUrl(urlRequest: URLRequest(url: WebUri(tab.url)));
+          } else {
+            await _pull.endRefreshing();
+          }
+        } else {
+          await c.reload();
+        }
+        // never leave the spinner stuck
+        Future.delayed(const Duration(seconds: 20), () {
+          if (mounted) _pull.endRefreshing();
+        });
       },
     );
 
@@ -191,9 +223,25 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           // players inside iframes are found too
           forMainFrameOnly: false,
         ),
+        UserScript(
+          source: _pullJs,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: true,
+        ),
       ]),
       onWebViewCreated: (c) {
         tab.controller = c;
+        // pull-to-refresh only when the touch is on something already at its top
+        c.addJavaScriptHandler(
+          handlerName: 'drom_pull',
+          callback: (args) {
+            final ok = args.isEmpty || args.first == true;
+            try {
+              _pull.setEnabled(ok);
+            } catch (_) {}
+            return null;
+          },
+        );
         c.addJavaScriptHandler(
           handlerName: 'drom_media',
           callback: (args) {
@@ -228,6 +276,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
       onProgressChanged: (c, p) {
         // Each update rebuilds the toolbar and tab views: do it in steps,
         // not for every single percent, so scrolling and loading stay smooth.
+        if (p >= 100) _pull.endRefreshing();
         if (p >= 100 || p < tab.progress || p - tab.progress >= 8) {
           tab.update(() {
             tab.progress = p;
@@ -262,6 +311,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           tab.isLoading = false;
           tab.progress = 100;
         });
+        tab.everLoaded = true;
         _pull.endRefreshing();
         await browser.refreshNavState(tab);
         try {
@@ -574,6 +624,35 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
 })();
 ''';
 
+  /// Tells the app whether a touch started on something that is already at
+  /// its very top (the page and every scrolling box under the finger). Only
+  /// then may pulling down refresh the page, so it works wherever it should
+  /// and never fires while a list inside the page is being scrolled back up.
+  static const _pullJs = r'''
+(function(){
+  if(window.__sdmPull) return; window.__sdmPull=1;
+  var last=null;
+  function atTop(el){
+    try{
+      while(el && el!==document.documentElement && el!==document.body){
+        if(el.nodeType===1 && el.scrollHeight>el.clientHeight+1){
+          var o=getComputedStyle(el).overflowY;
+          if((o==='auto'||o==='scroll'||o==='overlay') && el.scrollTop>0) return false;
+        }
+        el=el.parentElement;
+      }
+      var se=document.scrollingElement||document.documentElement;
+      return ((se&&se.scrollTop)||window.pageYOffset||0)<=0;
+    }catch(e){return true;}
+  }
+  function send(v){
+    if(v===last) return; last=v;
+    try{window.flutter_inappwebview.callHandler('drom_pull',v);}catch(e){}
+  }
+  addEventListener('touchstart',function(e){send(atTop(e.target));},{passive:true,capture:true});
+})();
+''';
+
   void _takeMedia(dynamic e) {
     if (e is! Map) return;
     final u = e['u'];
@@ -631,7 +710,25 @@ class _ErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
+    void retry() {
+      tab.update(() => tab.error = null);
+      final c = tab.controller;
+      if (c == null) return;
+      if (tab.url.startsWith('http')) {
+        c.loadUrl(urlRequest: URLRequest(url: WebUri(tab.url)));
+      } else {
+        c.reload();
+      }
+    }
+
+    return RefreshIndicator(
+      onRefresh: () async => retry(),
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight),
+            child: Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(32),
@@ -654,14 +751,69 @@ class _ErrorView extends StatelessWidget {
               style: TextStyle(color: cs.outline, fontSize: 12)),
           const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: () {
-              tab.update(() => tab.error = null);
-              tab.controller?.reload();
-            },
+            onPressed: retry,
             icon: const Icon(Icons.refresh_rounded),
             label: const T('Try again'),
           ),
+          const SizedBox(height: 10),
+          Text(tr('Pull down to try again'),
+              style: TextStyle(color: cs.outline, fontSize: 12)),
         ],
+      ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown over a tab while its very first page is starting to load.
+class _OpeningCover extends StatelessWidget {
+  final BrowserTab tab;
+  const _OpeningCover({super.key, required this.tab});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fav = tab.favicon;
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: fav != null && fav.isNotEmpty
+                  ? Image.memory(fav, width: 36, height: 36)
+                  : Text(
+                      tab.host.isNotEmpty ? tab.host[0].toUpperCase() : '•',
+                      style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary)),
+            ),
+            const SizedBox(height: 16),
+            Text(tab.host,
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: 120,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: const LinearProgressIndicator(minHeight: 4),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

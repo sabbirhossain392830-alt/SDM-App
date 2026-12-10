@@ -147,6 +147,7 @@ class BrowserTab extends ChangeNotifier {
   Uint8List? favicon;
   int progress = 0;
   bool isLoading = false;
+  bool everLoaded = false; // the first page of this WebView has shown
   bool canGoBack = false;
   bool canGoForward = false;
   String? error;
