@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 
 /// One line of subtitles.
 class SubCue {
@@ -7,6 +8,43 @@ class SubCue {
   final int endMs;
   final String text;
   const SubCue(this.startMs, this.endMs, this.text);
+}
+
+/// A subtitle track stored inside the video file itself.
+class EmbSub {
+  final String label;
+  final List<SubCue> cues;
+  const EmbSub(this.label, this.cues);
+}
+
+String _cleanCue(String t) => t
+    .replaceAll(RegExp(r'\{[^}]*\}'), '')
+    .replaceAll(RegExp(r'<[^>]+>'), '')
+    .replaceAll(r'\N', '\n')
+    .replaceAll(r'\n', '\n')
+    .trim();
+
+Future<List<EmbSub>> readEmbeddedSubs(String path) async {
+  try {
+    final r = await const MethodChannel('drom/archive')
+        .invokeMethod<List<dynamic>>('subtracks', {'path': path});
+    final out = <EmbSub>[];
+    for (final e in r ?? const []) {
+      final m = e as Map;
+      final cues = <SubCue>[];
+      for (final c in (m['cues'] as List)) {
+        final l = c as List;
+        final txt = _cleanCue(l[2].toString());
+        if (txt.isEmpty) continue;
+        cues.add(SubCue((l[0] as num).toInt(), (l[1] as num).toInt(), txt));
+      }
+      cues.sort((a, b) => a.startMs.compareTo(b.startMs));
+      if (cues.isNotEmpty) out.add(EmbSub(m['label'].toString(), cues));
+    }
+    return out;
+  } catch (_) {
+    return const [];
+  }
 }
 
 String _lowerExt(String p) {

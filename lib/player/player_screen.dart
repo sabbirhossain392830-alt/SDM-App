@@ -28,7 +28,26 @@ String _ext(String p) {
 bool isPlayable(String path) =>
     _videoExts.contains(_ext(path)) || _audioExts.contains(_ext(path));
 
-String _name(String p) => p.substring(p.lastIndexOf('/') + 1);
+String _name(String p) => _unescape(p.substring(p.lastIndexOf('/') + 1));
+
+/// File names saved from web pages can carry &#x98f; style codes.
+String _unescape(String s) {
+  if (!s.contains('&')) return s;
+  return s
+      .replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+        final v = int.tryParse(m[1]!, radix: 16);
+        return v == null ? m[0]! : String.fromCharCode(v);
+      })
+      .replaceAllMapped(RegExp(r'&#([0-9]+);'), (m) {
+        final v = int.tryParse(m[1]!);
+        return v == null ? m[0]! : String.fromCharCode(v);
+      })
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>');
+}
 
 /// Opens SDM's own player for [path] (with the other videos of its folder as
 /// the playlist).
@@ -129,6 +148,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   List<SubCue> _cues = const [];
   bool _subsOn = true;
   List<String> _subChoices = const [];
+  List<EmbSub> _emb = const [];
   double _subSize = 17;
   List<dynamic> _tracks = const []; // audio tracks of the file
   Timer? _sleepT;
@@ -342,6 +362,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _zoom = 1;
       _pan = Offset.zero;
       _cues = const [];
+      _emb = const [];
       _tracks = const [];
       _subOffsetMs = 0;
     });
@@ -396,6 +417,18 @@ class _PlayerScreenState extends State<PlayerScreen>
           _subFile = cues.isEmpty ? null : best;
         });
       }
+    });
+    // subtitles stored inside the video file
+    readEmbeddedSubs(path).then((emb) {
+      if (!mounted || id != _loadId || emb.isEmpty) return;
+      setState(() {
+        _emb = emb;
+        if (_cues.isEmpty) {
+          _cues = emb.first.cues;
+          _subFile = 'emb:0';
+          _subsOn = true;
+        }
+      });
     });
   }
 
@@ -1284,7 +1317,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
           child: SafeArea(
             bottom: false,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 plain(Icons.arrow_back_rounded, () => Navigator.maybePop(context)),
                 Expanded(
@@ -1408,6 +1443,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
               ),
             ]),
+            ),
           ),
         ),
       ),
@@ -1627,7 +1663,16 @@ class _PlayerScreenState extends State<PlayerScreen>
             });
             if (cues.isEmpty) _showHud(Icons.subtitles_off_rounded, tr('Could not read this subtitle'));
           }),
-        if (_subChoices.isEmpty)
+        for (var i = 0; i < _emb.length; i++)
+          radio('${tr('Built-in')}: ${_emb[i].label}',
+              _subsOn && _cues.isNotEmpty && _subFile == 'emb:$i', () {
+            setState(() {
+              _cues = _emb[i].cues;
+              _subFile = 'emb:$i';
+              _subsOn = true;
+            });
+          }),
+        if (_subChoices.isEmpty && _emb.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
