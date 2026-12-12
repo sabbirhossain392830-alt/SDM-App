@@ -93,6 +93,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     DownloadManager.instance.setBrowserOpen(false);
     browser.detachAll(); // WebViews die with this screen
     _suggTimer?.cancel();
+    _warmT?.cancel();
     _urlCtrl.dispose();
     _urlFocus.dispose();
     _findCtrl.dispose();
@@ -132,8 +133,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   /// Local matches at once, Google's suggestions a moment later.
+  Timer? _warmT;
+
   void _onUrlChanged(String v) {
     final q = v.trim();
+    // an address being typed: look it up already, while the person types
+    _warmT?.cancel();
+    if (q.contains('.') && !q.contains(' ') && q.length > 4) {
+      _warmT = Timer(const Duration(milliseconds: 300), () {
+        browser.warmHost(q);
+      });
+    }
     final lower = q.toLowerCase();
     final local = <_Sugg>[];
     final seen = <String>{};
@@ -161,6 +171,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
     setState(() => _sugg = local);
     _suggTimer?.cancel();
+    _warmT?.cancel();
     if (q.isEmpty || q.length > 80) return;
     final seq = ++_suggSeq;
     _suggTimer = Timer(const Duration(milliseconds: 250), () async {
@@ -186,6 +197,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   void _submitUrl(String v) {
     _suggTimer?.cancel();
+    _warmT?.cancel();
     _suggSeq++;
     setState(() => _editing = false);
     _urlFocus.unfocus();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show InternetAddress;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -822,6 +823,48 @@ class BrowserController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------ settings
+
+  // ------------------------------------------------------- faster page loads
+  bool _warmed = false;
+  final Map<String, DateTime> _dnsWarm = {};
+
+  /// Looks the site's address up ahead of time, so the page that follows
+  /// does not wait for it (the phone keeps the answer for a while).
+  Future<void> warmHost(String hostOrUrl) async {
+    var h = hostOrUrl.trim();
+    if (h.isEmpty) return;
+    final u = Uri.tryParse(h.contains('://') ? h : 'https://$h');
+    h = (u?.host ?? '').toLowerCase();
+    if (h.isEmpty || !h.contains('.') || h.contains(' ')) return;
+    final t = _dnsWarm[h];
+    if (t != null && DateTime.now().difference(t).inMinutes < 3) return;
+    _dnsWarm[h] = DateTime.now();
+    try {
+      await InternetAddress.lookup(h).timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
+  /// Once after start: wakes the web engine up (the very first page of a run
+  /// is the slow one) and resolves the addresses of the favourite sites.
+  Future<void> warmUp() async {
+    if (_warmed) return;
+    _warmed = true;
+    try {
+      final h = HeadlessInAppWebView(
+        initialUrlRequest: URLRequest(url: WebUri('about:blank')),
+        initialSettings: InAppWebViewSettings(javaScriptEnabled: true),
+      );
+      await h.run();
+      await Future.delayed(const Duration(seconds: 2));
+      await h.dispose();
+    } catch (_) {}
+    for (final s in shortcuts.take(8)) {
+      await warmHost(s.url);
+    }
+    for (final e in history.take(5)) {
+      await warmHost(e.url);
+    }
+  }
 
   bool adsAllowedFor(String host) {
     var h = host.toLowerCase();

@@ -40,6 +40,10 @@ class _MainShellState extends State<MainShell>
   void initState() {
     super.initState();
     _browser.visible.addListener(_onBrowserVisible);
+    // wake the web engine once the first screen is up, so the first page is quick
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(seconds: 2), _browser.warmUp);
+    });
   }
 
   @override
