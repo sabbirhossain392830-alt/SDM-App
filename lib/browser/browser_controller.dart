@@ -338,7 +338,7 @@ class BrowserController extends ChangeNotifier {
   Set<String> adAllow = {}; // sites where the ad block is off
 
   // --- toolbar that slides away while reading, like Chrome
-  bool hideBarOnScroll = true;
+  bool hideBarOnScroll = false;
   int textZoom = 100; // page text size in %
   final ValueNotifier<bool> barHidden = ValueNotifier(false);
   int _lastY = 0;
@@ -442,7 +442,7 @@ class BrowserController extends ChangeNotifier {
     desktopMode = p.getBool('b_desktop') ?? false;
     darkPages = p.getBool('b_darkPages') ?? false;
     dataSaver = p.getBool('b_dataSaver') ?? false;
-    hideBarOnScroll = p.getBool('b_hideBar') ?? true;
+    hideBarOnScroll = p.getBool('b_hideBar2') ?? false;
     adAllow = (p.getStringList('b_adAllow') ?? const <String>[]).toSet();
     textZoom = (p.getInt('b_textZoom') ?? 100).clamp(50, 250);
     httpsUpgrade = p.getBool('b_httpsUp') ?? true;
@@ -567,7 +567,7 @@ class BrowserController extends ChangeNotifier {
     await p.setBool('b_desktop', desktopMode);
     await p.setBool('b_darkPages', darkPages);
     await p.setBool('b_dataSaver', dataSaver);
-    await p.setBool('b_hideBar', hideBarOnScroll);
+    await p.setBool('b_hideBar2', hideBarOnScroll);
     await p.setStringList('b_adAllow', adAllow.toList());
     await p.setInt('b_textZoom', textZoom);
     await p.setBool('b_httpsUp', httpsUpgrade);
