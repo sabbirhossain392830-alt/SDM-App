@@ -849,6 +849,22 @@ class BrowserController extends ChangeNotifier {
     saveTabs();
   }
 
+  /// Back inside a tab: the earlier page comes from the cache when it is
+  /// there (instant, same place), and only then from the network.
+  Future<void> backIn(BrowserTab t) async {
+    final c = t.controller;
+    if (c == null) return;
+    if (!t.incognito) {
+      try {
+        await c.setSettings(
+            settings: InAppWebViewSettings(
+                cacheMode: CacheMode.LOAD_CACHE_ELSE_NETWORK));
+        t.fastBack = true;
+      } catch (_) {}
+    }
+    await c.goBack();
+  }
+
   Future<void> goBack() async {
     final t = current;
     if (t.showHome && t.controller != null) {
@@ -856,7 +872,7 @@ class BrowserController extends ChangeNotifier {
       return;
     }
     if (await t.controller?.canGoBack() ?? false) {
-      await t.controller!.goBack();
+      await backIn(t);
     }
   }
 
