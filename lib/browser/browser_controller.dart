@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show InternetAddress;
+import 'dart:io' show Directory, File, InternetAddress;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../download_manager.dart';
@@ -475,10 +476,14 @@ class BrowserController extends ChangeNotifier {
             url: url.isEmpty ? null : url,
             title: (m['title'] as String?) ?? '',
             showHome: (m['showHome'] as bool?) ?? url.isEmpty,
-          )..prefix = [
+          )
+            ..prefix = [
               for (final u in (m['trail'] as List? ?? const [])) u.toString()
-            ]);
+            ]
+            ..scrollY = (m['sy'] as int?) ?? 0
+            ..restoreY = (m['sy'] as int?) ?? 0);
         }
+        await _loadThumbs();
         if (tabs.isNotEmpty) {
           active = (p.getInt('b_active') ?? 0).clamp(0, tabs.length - 1);
         }
@@ -490,6 +495,50 @@ class BrowserController extends ChangeNotifier {
       tabs.add(BrowserTab(id: _nextId()));
       active = 0;
     }
+  }
+
+  Future<Directory> _thumbDir() async {
+    final base = await getApplicationSupportDirectory();
+    final d = Directory('${base.path}/tab_thumbs');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// Pictures of the pages from the last session, so a restored tab shows
+  /// where the person was instead of a black screen.
+  Future<void> _loadThumbs() async {
+    try {
+      final d = await _thumbDir();
+      for (final t in tabs) {
+        // tab ids are renumbered each start: files are keyed by position
+        final f = File('${d.path}/${tabs.indexOf(t)}.jpg');
+        if (t.url.startsWith('http') && await f.exists()) {
+          t.thumb = await f.readAsBytes();
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Writes every tab's picture under its current position (old ones go).
+  Future<void> _saveThumbs() async {
+    try {
+      final d = await _thumbDir();
+      final keep = <String>{};
+      var i = 0;
+      for (final t in tabs.where((t) => !t.incognito)) {
+        final f = File('${d.path}/$i.jpg');
+        keep.add(f.path);
+        if (t.thumb != null && !t.showHome) {
+          await f.writeAsBytes(t.thumb!, flush: false);
+        } else if (await f.exists()) {
+          await f.delete();
+        }
+        i++;
+      }
+      await for (final e in d.list()) {
+        if (e is File && !keep.contains(e.path)) await e.delete();
+      }
+    } catch (_) {}
   }
 
   List<T> _readList<T>(SharedPreferences p, String key,
@@ -559,6 +608,7 @@ class BrowserController extends ChangeNotifier {
     await p.setString('b_tabs', jsonEncode(
         tabs.where((t) => !t.incognito).map((t) => t.toJson()).toList()));
     await p.setInt('b_active', active.clamp(0, tabs.length - 1));
+    _saveThumbs();
   }
 
   // ---------------------------------------------------------------- tabs
@@ -903,7 +953,7 @@ class BrowserController extends ChangeNotifier {
                   quality: 50,
                   snapshotWidth: 420.0))
           .timeout(const Duration(milliseconds: 800));
-      if (bytes != null) t.thumb = bytes;
+      if (bytes != null) t.update(() => t.thumb = bytes);
     } catch (_) {}
   }
 
