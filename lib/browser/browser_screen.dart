@@ -236,7 +236,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
     if (!t.showHome) {
       if (await (t.controller?.canGoBack() ?? Future.value(false))) {
-        await t.controller!.goBack();
+        await browser.backIn(t);
         return;
       }
       // restored tab: go to the page visited before the last app start

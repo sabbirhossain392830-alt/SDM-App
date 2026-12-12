@@ -154,6 +154,7 @@ class BrowserTab extends ChangeNotifier {
   int scrollY = 0; // where the person is on the page
   int restoreY = 0; // scroll to this once the restored page has loaded
   Timer? thumbTimer;
+  bool fastBack = false; // cache-first mode is on for a Back navigation
   bool everLoaded = false; // the first page of this WebView has shown
   bool canGoBack = false;
   bool canGoForward = false;

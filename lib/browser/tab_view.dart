@@ -226,6 +226,11 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
           forMainFrameOnly: false,
         ),
         UserScript(
+          source: _warmJs,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: true,
+        ),
+        UserScript(
           source: _pullJs,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
           forMainFrameOnly: true,
@@ -339,6 +344,15 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
         });
         tab.everLoaded = true;
         _pull.endRefreshing();
+        if (tab.fastBack) {
+          // Back is done: normal cache rules again for the next page
+          tab.fastBack = false;
+          try {
+            c.setSettings(
+                settings:
+                    InAppWebViewSettings(cacheMode: CacheMode.LOAD_DEFAULT));
+          } catch (_) {}
+        }
         // one picture of each page for the tab grid
         if (tab.restoreY > 0) {
           // back to where the person was before the app was closed
@@ -671,6 +685,28 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
   /// its very top (the page and every scrolling box under the finger). Only
   /// then may pulling down refresh the page, so it works wherever it should
   /// and never fires while a list inside the page is being scrolled back up.
+  /// The moment a finger touches a link, the connection to its site starts
+  /// (DNS + TLS), so the page opens sooner when the tap completes.
+  static const _warmJs = r'''
+(function(){
+  if(window.__sdmWarm) return; window.__sdmWarm=1;
+  var seen={};
+  addEventListener('touchstart',function(e){
+    try{
+      var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+      if(!a) return;
+      var u=new URL(a.href,location.href);
+      if(u.protocol!=='https:'&&u.protocol!=='http:') return;
+      if(u.origin===location.origin||seen[u.origin]) return;
+      seen[u.origin]=1;
+      var l=document.createElement('link');
+      l.rel='preconnect'; l.href=u.origin;
+      (document.head||document.documentElement).appendChild(l);
+    }catch(x){}
+  },{passive:true,capture:true});
+})();
+''';
+
   static const _pullJs = r'''
 (function(){
   if(window.__sdmPull) return; window.__sdmPull=1;
