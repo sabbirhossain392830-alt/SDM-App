@@ -537,4 +537,7 @@ const Map<String, String> _bn = {
   'Ad block is off for every site (Menu)': 'সব সাইটে বিজ্ঞাপন ব্লক বন্ধ (মেনুতে চালু করুন)',
   'Clear cookies for this site': 'এই সাইটের কুকি মুছুন',
   'Cookies cleared': 'কুকি মুছে গেছে',
+  'Search history': 'হিস্ট্রি খুঁজুন',
+  'Nothing found': 'কিছু পাওয়া যায়নি',
+  'Yesterday': 'গতকাল',
 };

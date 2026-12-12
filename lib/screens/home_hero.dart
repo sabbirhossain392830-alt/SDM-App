@@ -17,7 +17,17 @@ class HomeHero extends StatefulWidget {
 
   /// A shortcut was tapped.
   final void Function(String url) onSite;
-  const HomeHero({super.key, required this.onSubmit, required this.onSite});
+
+  /// The browser's new-tab page: shortcuts under the search box, like Chrome.
+  final bool showShortcuts;
+  final String? hint;
+  const HomeHero({
+    super.key,
+    required this.onSubmit,
+    required this.onSite,
+    this.showShortcuts = false,
+    this.hint,
+  });
 
   @override
   State<HomeHero> createState() => _HomeHeroState();
@@ -108,7 +118,11 @@ class _HomeHeroState extends State<HomeHero> {
       Padding(
       // a little above the middle of the screen
       padding: EdgeInsets.fromLTRB(
-          18, MediaQuery.of(context).size.height * 0.25, 18, 10),
+          18,
+          MediaQuery.of(context).size.height *
+              (widget.showShortcuts ? 0.15 : 0.25),
+          18,
+          10),
       child: Column(children: [
         ShaderMask(
           shaderCallback: (r) => const LinearGradient(
@@ -152,7 +166,7 @@ class _HomeHeroState extends State<HomeHero> {
                 onSubmitted: _go,
                 style: const TextStyle(fontSize: 16),
                 decoration: InputDecoration(
-                  hintText: tr('Search to download'),
+                  hintText: widget.hint ?? tr('Search to download'),
                   filled: false,
                   isDense: true,
                   border: InputBorder.none,
@@ -177,6 +191,11 @@ class _HomeHeroState extends State<HomeHero> {
         ),
           ),
         ),
+        if (widget.showShortcuts) ...[
+          const SizedBox(height: 28),
+          _shortcuts(),
+          const SizedBox(height: 40),
+        ],
       ]),
     ),
     ]);

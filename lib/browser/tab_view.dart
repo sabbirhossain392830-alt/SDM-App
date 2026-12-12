@@ -72,6 +72,8 @@ class TabView extends StatelessWidget {
                   child: SafeArea(
                     child: SingleChildScrollView(
                       child: HomeHero(
+                        showShortcuts: true,
+                        hint: tr('Search or type a URL'),
                         onSubmit: (t) async {
                           if (t.isEmpty) return;
                           await browser.navigate(t, tab: tab);

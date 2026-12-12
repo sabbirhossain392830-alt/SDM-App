@@ -198,23 +198,46 @@ class _HistoryScreenState extends State<HistoryScreen>
       if (!_tabs.indexIsChanging && _sel.isNotEmpty) setState(_sel.clear);
     });
   final Set<Object> _sel = {};
+  bool _searching = false;
+  final TextEditingController _qc = TextEditingController();
+  String _q = '';
 
   BrowserController get browser => widget.browser;
   bool get _selecting => _sel.isNotEmpty;
 
+  bool _match(_Row r) {
+    final q = _q.trim().toLowerCase();
+    return q.isEmpty ||
+        r.title.toLowerCase().contains(q) ||
+        r.url.toLowerCase().contains(q);
+  }
+
+  /// Chrome-style day headings: Today, Yesterday, then the date.
+  String _day(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    final d0 = DateTime(now.year, now.month, now.day);
+    final d1 = DateTime(t.year, t.month, t.day);
+    final diff = d0.difference(d1).inDays;
+    if (diff == 0) return tr('Today');
+    if (diff == 1) return tr('Yesterday');
+    return '${t.day}/${t.month}/${t.year}';
+  }
+
   @override
   void dispose() {
     _tabs.dispose();
+    _qc.dispose();
     super.dispose();
   }
 
   List<_Row> get _history => [
         for (final h in browser.history)
           _Row(h.title, h.url, h, sub: _when(h.time)),
-      ];
+      ].where(_match).toList();
   List<_Row> get _bookmarks => [
         for (final b in browser.bookmarks) _Row(b.name, b.url, b),
-      ];
+      ].where(_match).toList();
 
   String _when(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -316,11 +339,24 @@ class _HistoryScreenState extends State<HistoryScreen>
                   onPressed: () => setState(_sel.clear),
                 )
               : null,
-          title: Text(_selecting
-              ? (L10n.instance.isBn
+          title: _selecting
+              ? Text(L10n.instance.isBn
                   ? '${_sel.length} টি বাছাই'
                   : '${_sel.length} selected')
-              : tr('History')),
+              : (_searching
+                  ? TextField(
+                      controller: _qc,
+                      autofocus: true,
+                      onChanged: (v) => setState(() => _q = v),
+                      decoration: InputDecoration(
+                        hintText: tr('Search history'),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                      ),
+                    )
+                  : Text(tr('History'))),
           actions: _selecting
               ? [
                   IconButton(
@@ -336,6 +372,19 @@ class _HistoryScreenState extends State<HistoryScreen>
                 ]
               : [
                   IconButton(
+                    tooltip: tr('Search'),
+                    icon: Icon(_searching
+                        ? Icons.search_off_rounded
+                        : Icons.search_rounded),
+                    onPressed: () => setState(() {
+                      _searching = !_searching;
+                      if (!_searching) {
+                        _q = '';
+                        _qc.clear();
+                      }
+                    }),
+                  ),
+                  IconButton(
                     tooltip: tr('Clear history'),
                     icon: const Icon(Icons.delete_sweep_outlined),
                     onPressed: _clearAll,
@@ -349,7 +398,7 @@ class _HistoryScreenState extends State<HistoryScreen>
         body: ListenableBuilder(
           listenable: browser,
           builder: (context, _) => TabBarView(controller: _tabs, children: [
-            _list(context, _history, 'No history yet'),
+            _list(context, _history, 'No history yet', dated: true),
             _list(context, _bookmarks, 'No bookmarks yet'),
           ]),
         ),
@@ -357,17 +406,46 @@ class _HistoryScreenState extends State<HistoryScreen>
     );
   }
 
-  Widget _list(BuildContext context, List<_Row> items, String empty) {
+  Widget _list(BuildContext context, List<_Row> items, String empty,
+      {bool dated = false}) {
     final cs = Theme.of(context).colorScheme;
     if (items.isEmpty) {
       return Center(
-          child: Text(tr(empty), style: TextStyle(color: cs.outline)));
+          child: Text(tr(_q.trim().isEmpty ? empty : 'Nothing found'),
+              style: TextStyle(color: cs.outline)));
     }
-    return PullRefresh(child: ListView.separated(physics: kPullPhysics, 
-      itemCount: items.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+    // history is grouped under a heading for each day
+    final rows = <Object>[];
+    if (dated) {
+      String? last;
+      for (final r in items) {
+        final h = r.key is HistoryEntry
+            ? _day((r.key as HistoryEntry).time)
+            : '';
+        if (h.isNotEmpty && h != last) {
+          rows.add(h);
+          last = h;
+        }
+        rows.add(r);
+      }
+    } else {
+      rows.addAll(items);
+    }
+    return PullRefresh(child: ListView.builder(physics: kPullPhysics,
+      itemCount: rows.length,
       itemBuilder: (_, i) {
-        final r = items[i];
+        final row = rows[i];
+        if (row is String) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
+            child: Text(row,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: cs.primary)),
+          );
+        }
+        final r = row as _Row;
         final selected = _sel.contains(r.key);
         return ListTile(
           selected: selected,
