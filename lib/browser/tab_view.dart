@@ -55,9 +55,9 @@ class TabView extends StatelessWidget {
                 child: (!tab.showHome &&
                         tab.error == null &&
                         !tab.everLoaded &&
-                        tab.isLoading &&
+                        (tab.isLoading || tab.thumb != null) &&
                         tab.url.startsWith('http') &&
-                        tab.progress < 60)
+                        (tab.thumb != null || tab.progress < 60))
                     ? _OpeningCover(key: const ValueKey('cover'), tab: tab)
                     : const IgnorePointer(
                         key: ValueKey('nocover'), child: SizedBox.shrink()),
@@ -302,6 +302,16 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
       },
       onScrollChanged: (c, x, y) {
         if (browser.current == tab) browser.onPageScroll(y);
+        if (tab.everLoaded) tab.scrollY = y;
+        if (!tab.incognito) {
+          // when scrolling stops, keep a fresh picture and the position
+          tab.thumbTimer?.cancel();
+          tab.thumbTimer = Timer(const Duration(milliseconds: 1500), () async {
+            if (!mounted || browser.current != tab || !browser.visible.value) return;
+            await browser.captureThumb(tab);
+            browser.saveTabs();
+          });
+        }
       },
       onUpdateVisitedHistory: (c, url, isReload) {
         if (url != null) tab.setUrl(url.toString());
@@ -330,13 +340,19 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
         tab.everLoaded = true;
         _pull.endRefreshing();
         // one picture of each page for the tab grid
-        if (tab.thumb == null && !tab.incognito) {
-          Future.delayed(const Duration(milliseconds: 1800), () {
-            if (mounted &&
-                tab.thumb == null &&
-                browser.current == tab &&
-                browser.visible.value) {
-              browser.captureThumb(tab);
+        if (tab.restoreY > 0) {
+          // back to where the person was before the app was closed
+          final y = tab.restoreY;
+          tab.restoreY = 0;
+          c.scrollTo(x: 0, y: y, animated: false);
+          Future.delayed(const Duration(milliseconds: 700),
+              () => c.scrollTo(x: 0, y: y, animated: false));
+        }
+        if (!tab.incognito) {
+          Future.delayed(const Duration(milliseconds: 1800), () async {
+            if (mounted && browser.current == tab && browser.visible.value) {
+              await browser.captureThumb(tab);
+              browser.saveTabs();
             }
           });
         }
@@ -808,6 +824,8 @@ class _OpeningCoverState extends State<_OpeningCover> {
   bool _slow = false;
   Timer? _t;
   Timer? _auto;
+  Timer? _hide;
+  bool _gone = false;
 
   void _reload() => widget.tab.controller
       ?.loadUrl(urlRequest: URLRequest(url: WebUri(widget.tab.url)));
@@ -824,10 +842,15 @@ class _OpeningCoverState extends State<_OpeningCover> {
     _t = Timer(const Duration(seconds: 12), () {
       if (mounted) setState(() => _slow = true);
     });
+    // the saved picture is only a stand-in: never keep it over a stuck page
+    _hide = Timer(const Duration(seconds: 15), () {
+      if (mounted) setState(() => _gone = true);
+    });
   }
 
   @override
   void dispose() {
+    _hide?.cancel();
     _t?.cancel();
     _auto?.cancel();
     super.dispose();
@@ -839,6 +862,26 @@ class _OpeningCoverState extends State<_OpeningCover> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final fav = tab.favicon;
+    if (_gone) return const IgnorePointer(child: SizedBox.shrink());
+    final th = tab.thumb;
+    if (th != null) {
+      return Stack(children: [
+        Positioned.fill(
+          child: ColoredBox(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: Image.memory(th,
+                fit: BoxFit.fitWidth,
+                alignment: Alignment.topCenter,
+                gaplessPlayback: true),
+          ),
+        ),
+        const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: LinearProgressIndicator(minHeight: 3)),
+      ]);
+    }
     return ColoredBox(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: Center(

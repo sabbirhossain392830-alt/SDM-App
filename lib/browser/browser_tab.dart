@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -132,6 +133,7 @@ class BrowserTab extends ChangeNotifier {
     activated = true;
     isLoading = true;
     error = null;
+    everLoaded = false;
     nonce++;
     notifyListeners();
   }
@@ -149,6 +151,9 @@ class BrowserTab extends ChangeNotifier {
   bool isLoading = false;
   Uint8List? thumb; // small picture of the page for the tab grid
   bool adsOff = false; // ad blocking is switched off for this tab's site
+  int scrollY = 0; // where the person is on the page
+  int restoreY = 0; // scroll to this once the restored page has loaded
+  Timer? thumbTimer;
   bool everLoaded = false; // the first page of this WebView has shown
   bool canGoBack = false;
   bool canGoForward = false;
@@ -232,6 +237,7 @@ class BrowserTab extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    thumbTimer?.cancel();
     super.dispose();
   }
 
@@ -240,6 +246,7 @@ class BrowserTab extends ChangeNotifier {
         'url': _url,
         'title': _title,
         'showHome': _showHome,
+        'sy': scrollY,
         'trail': [
           ...prefix,
           if (histUrls.length > 1) ...histUrls.take(histUrls.length - 1),
