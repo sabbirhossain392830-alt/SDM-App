@@ -520,7 +520,28 @@ class BrowserController extends ChangeNotifier {
   }
 
   /// Writes every tab's picture under its current position (old ones go).
+  bool _thumbBusy = false, _thumbAgain = false;
+  final Map<String, Uint8List> _written = {};
+
   Future<void> _saveThumbs() async {
+    // one writer at a time; a request made meanwhile runs once afterwards
+    if (_thumbBusy) {
+      _thumbAgain = true;
+      return;
+    }
+    _thumbBusy = true;
+    try {
+      await _saveThumbsNow();
+    } finally {
+      _thumbBusy = false;
+      if (_thumbAgain) {
+        _thumbAgain = false;
+        _saveThumbs();
+      }
+    }
+  }
+
+  Future<void> _saveThumbsNow() async {
     try {
       final d = await _thumbDir();
       final keep = <String>{};
@@ -529,9 +550,14 @@ class BrowserController extends ChangeNotifier {
         final f = File('${d.path}/$i.jpg');
         keep.add(f.path);
         if (t.thumb != null && !t.showHome) {
-          await f.writeAsBytes(t.thumb!, flush: false);
-        } else if (await f.exists()) {
-          await f.delete();
+          // only a picture that changed is written again
+          if (!identical(_written[f.path], t.thumb)) {
+            await f.writeAsBytes(t.thumb!, flush: false);
+            _written[f.path] = t.thumb!;
+          }
+        } else {
+          _written.remove(f.path);
+          if (await f.exists()) await f.delete();
         }
         i++;
       }
