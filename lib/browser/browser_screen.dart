@@ -1,3 +1,5 @@
+import 'site_info.dart';
+import 'tabs_grid.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -14,7 +16,6 @@ import 'download_prompt.dart';
 import 'media_ui.dart';
 import 'sheets.dart';
 import 'tab_view.dart';
-import 'tabs_drawer.dart';
 import '../download_manager.dart';
 import '../l10n.dart';
 
@@ -318,11 +319,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
         toolbarHeight: 60,
         titleSpacing: 0,
         leadingWidth: 56,
-        leading: Center(child: _tabCounter(cs)),
-        title: _urlBar(t, cs),
-        actions: [
-          // the SDM logo: back to the download manager (SDM home)
-          IconButton(
+        // like Chrome's home button: the SDM logo goes back to SDM
+        leading: Center(
+          child: IconButton(
             tooltip: tr('Return to SDM'),
             icon: ClipRRect(
               borderRadius: BorderRadius.circular(8),
@@ -333,6 +332,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
               FocusScope.of(context).unfocus();
               browser.closeScreen();
             },
+          ),
+        ),
+        title: _urlBar(t, cs),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: _tabCounter(cs),
           ),
           IconButton(
             tooltip: tr('Menu'),
@@ -365,10 +371,6 @@ class _BrowserScreenState extends State<BrowserScreen> {
     return Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: true,
-      drawer: TabsDrawer(
-        browser: browser,
-        onClose: () => _scaffoldKey.currentState?.closeDrawer(),
-      ),
       body: _slidingBar(
         topBar,
         t,
@@ -536,13 +538,34 @@ class _BrowserScreenState extends State<BrowserScreen> {
     );
   }
 
+  /// The tab switcher: a picture of this page is taken first, so its card
+  /// is up to date.
+  Future<void> _openGrid() async {
+    FocusScope.of(context).unfocus();
+    await browser.captureThumb(browser.current);
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 200),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (_, __, ___) => TabsGridScreen(browser: browser),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(
+          opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1)
+                .animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _tabCounter(ColorScheme cs) {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
-      onTap: () {
-        FocusScope.of(context).unfocus();
-        _scaffoldKey.currentState?.openDrawer();
-      },
+      onTap: _openGrid,
       child: Container(
         width: 34,
         height: 34,
@@ -583,8 +606,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
       ),
       child: Row(
         children: [
-          leading,
-          const SizedBox(width: 8),
+          InkResponse(
+            radius: 22,
+            onTap: onHome || _editing
+                ? null
+                : () => showSiteInfo(context, browser, t),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: leading,
+            ),
+          ),
+          const SizedBox(width: 4),
           Expanded(
             child: _editing
                 ? TextField(

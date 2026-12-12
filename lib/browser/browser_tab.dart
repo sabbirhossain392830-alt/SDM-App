@@ -147,6 +147,8 @@ class BrowserTab extends ChangeNotifier {
   Uint8List? favicon;
   int progress = 0;
   bool isLoading = false;
+  Uint8List? thumb; // small picture of the page for the tab grid
+  bool adsOff = false; // ad blocking is switched off for this tab's site
   bool everLoaded = false; // the first page of this WebView has shown
   bool canGoBack = false;
   bool canGoForward = false;

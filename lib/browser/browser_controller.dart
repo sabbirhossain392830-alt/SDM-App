@@ -333,6 +333,7 @@ class BrowserController extends ChangeNotifier {
   bool desktopMode = false;
   bool darkPages = false;
   bool dataSaver = false;
+  Set<String> adAllow = {}; // sites where the ad block is off
 
   // --- toolbar that slides away while reading, like Chrome
   bool hideBarOnScroll = true;
@@ -440,6 +441,7 @@ class BrowserController extends ChangeNotifier {
     darkPages = p.getBool('b_darkPages') ?? false;
     dataSaver = p.getBool('b_dataSaver') ?? false;
     hideBarOnScroll = p.getBool('b_hideBar') ?? true;
+    adAllow = (p.getStringList('b_adAllow') ?? const <String>[]).toSet();
     textZoom = (p.getInt('b_textZoom') ?? 100).clamp(50, 250);
     httpsUpgrade = p.getBool('b_httpsUp') ?? true;
     themeMode = ThemeMode.values.firstWhere(
@@ -516,6 +518,7 @@ class BrowserController extends ChangeNotifier {
     await p.setBool('b_darkPages', darkPages);
     await p.setBool('b_dataSaver', dataSaver);
     await p.setBool('b_hideBar', hideBarOnScroll);
+    await p.setStringList('b_adAllow', adAllow.toList());
     await p.setInt('b_textZoom', textZoom);
     await p.setBool('b_httpsUp', httpsUpgrade);
     await p.setString('b_theme', themeMode.name);
@@ -820,7 +823,48 @@ class BrowserController extends ChangeNotifier {
 
   // ------------------------------------------------------------ settings
 
-  InAppWebViewSettings webSettings({bool incognito = false}) => InAppWebViewSettings(
+  bool adsAllowedFor(String host) {
+    var h = host.toLowerCase();
+    if (h.startsWith('www.')) h = h.substring(4);
+    return adAllow.contains(h);
+  }
+
+  /// Ad block on / off for one site (the rest keep blocking).
+  Future<void> setAdsAllowed(BrowserTab t, bool allowed) async {
+    var h = t.host.toLowerCase();
+    if (h.isEmpty) return;
+    allowed ? adAllow.add(h) : adAllow.remove(h);
+    t.adsOff = allowed;
+    await save();
+    final c = t.controller;
+    if (c != null) {
+      try {
+        await c.setSettings(
+            settings: webSettings(incognito: t.incognito, adsOff: allowed));
+        await c.reload();
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  /// A small picture of the page, shown in the tab grid.
+  Future<void> captureThumb(BrowserTab t) async {
+    if (t.incognito || t.showHome) return;
+    final c = t.controller;
+    if (c == null) return;
+    try {
+      final bytes = await c
+          .takeScreenshot(
+              screenshotConfiguration: ScreenshotConfiguration(
+                  compressFormat: CompressFormat.JPEG,
+                  quality: 50,
+                  snapshotWidth: 420.0))
+          .timeout(const Duration(milliseconds: 800));
+      if (bytes != null) t.thumb = bytes;
+    } catch (_) {}
+  }
+
+  InAppWebViewSettings webSettings({bool incognito = false, bool adsOff = false}) => InAppWebViewSettings(
         // private tabs keep nothing on the phone
         cacheMode: incognito ? CacheMode.LOAD_NO_CACHE : CacheMode.LOAD_DEFAULT,
         saveFormData: !incognito,
@@ -850,7 +894,7 @@ class BrowserController extends ChangeNotifier {
             ? UserPreferredContentMode.DESKTOP
             : UserPreferredContentMode.RECOMMENDED,
         // with ad blocking on, a page may not open windows by itself at all
-        javaScriptCanOpenWindowsAutomatically: !blockAds,
+        javaScriptCanOpenWindowsAutomatically: !(blockAds && !adsOff),
         contentBlockers: (blockGambling
                 ? [
                     ContentBlocker(
@@ -865,7 +909,7 @@ class BrowserController extends ChangeNotifier {
                     ),
                   ]
                 : <ContentBlocker>[]) +
-            (blockAds
+            (blockAds && !adsOff
             ? [
                 for (final p in _adPatterns)
                   ContentBlocker(

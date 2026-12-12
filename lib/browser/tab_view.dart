@@ -261,6 +261,16 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
         }
         if (browser.darkPages) c.evaluateJavascript(source: BrowserController.darkOnJs);
         browser.showBar(); // a new page starts with the bar in view
+        // sites with the ad block switched off get their own settings
+        if (url != null && browser.blockAds) {
+          final off = browser.adsAllowedFor(url.host);
+          if (off != tab.adsOff) {
+            tab.adsOff = off;
+            c.setSettings(
+                settings: browser.webSettings(
+                    incognito: tab.incognito, adsOff: off));
+          }
+        }
         if (url != null) tab.setUrl(url.toString());
         if (tab.incognito && url != null) {
           browser.noteIncognitoPage(url.toString());
@@ -317,6 +327,17 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
         });
         tab.everLoaded = true;
         _pull.endRefreshing();
+        // one picture of each page for the tab grid
+        if (tab.thumb == null && !tab.incognito) {
+          Future.delayed(const Duration(milliseconds: 1800), () {
+            if (mounted &&
+                tab.thumb == null &&
+                browser.current == tab &&
+                browser.visible.value) {
+              browser.captureThumb(tab);
+            }
+          });
+        }
         await browser.refreshNavState(tab);
         try {
           final h = await c.getCopyBackForwardList();
