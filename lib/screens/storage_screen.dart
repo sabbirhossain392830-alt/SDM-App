@@ -269,85 +269,6 @@ class _StorageScreenState extends State<StorageScreen> {
           ),
         );
 
-    Widget tiles() => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: LayoutBuilder(builder: (_, bc) {
-            final w = (bc.maxWidth - 10) / 2;
-            return Wrap(spacing: 10, runSpacing: 10, children: [
-              for (final c in cats)
-                SizedBox(
-                  width: w,
-                  child: Material(
-                    color: _filter == c.$1
-                        ? c.$4.withOpacity(0.20)
-                        : cs.surfaceContainerHighest.withOpacity(0.35),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: BorderSide(
-                          color: _filter == c.$1
-                              ? c.$4
-                              : cs.outline.withOpacity(0.12),
-                          width: _filter == c.$1 ? 1.6 : 1),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => setState(
-                          () => _filter = _filter == c.$1 ? 'all' : c.$1),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(children: [
-                                Container(
-                                  width: 34,
-                                  height: 34,
-                                  decoration: BoxDecoration(
-                                      color: c.$4.withOpacity(0.18),
-                                      borderRadius: BorderRadius.circular(11)),
-                                  child: Icon(c.$3, color: c.$4, size: 20),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(tr(c.$2),
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 15)),
-                                ),
-                                Text(
-                                    '${total == 0 ? 0 : (per[c.$1]! * 100 / total).round()}%',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: c.$4)),
-                              ]),
-                              const SizedBox(height: 10),
-                              Text(formatBytes(per[c.$1]!),
-                                  style: const TextStyle(
-                                      fontSize: 19,
-                                      fontWeight: FontWeight.w800)),
-                              Text('${cnt[c.$1]} ${tr('files')}',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: cs.onSurfaceVariant)),
-                              const SizedBox(height: 8),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: total == 0 ? 0 : per[c.$1]! / total,
-                                  minHeight: 5,
-                                  color: c.$4,
-                                  backgroundColor: c.$4.withOpacity(0.14),
-                                ),
-                              ),
-                            ]),
-                      ),
-                    ),
-                  ),
-                ),
-            ]);
-          }),
-        );
-
     Widget row(_Row r) {
       final on = _sel.contains(r.item.id);
       final cat = _cats.firstWhere((c) => c.$1 == _kind(r.item.fileName));
@@ -433,7 +354,6 @@ class _StorageScreenState extends State<StorageScreen> {
                 child: CustomScrollView(slivers: [
                   SliverToBoxAdapter(child: header()),
                   SliverToBoxAdapter(child: summary()),
-                  SliverToBoxAdapter(child: tiles()),
                   if (shown.isEmpty)
                     SliverToBoxAdapter(
                       child: Padding(
