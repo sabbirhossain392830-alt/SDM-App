@@ -30,6 +30,9 @@ bool isPlayable(String path) =>
 
 String _name(String p) => _unescape(p.substring(p.lastIndexOf('/') + 1));
 
+/// Same as [_unescape], for other screens.
+String cleanFileName(String s) => _unescape(s);
+
 /// File names saved from web pages can carry &#x98f; style codes.
 String _unescape(String s) {
   if (!s.contains('&')) return s;
