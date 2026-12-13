@@ -912,7 +912,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final nameStyle = const TextStyle(
-        fontWeight: FontWeight.w700, fontSize: 16.5, height: 1.25);
+        fontWeight: FontWeight.w700, fontSize: 15, height: 1.2);
 
     final isVideo = isVideoName(d.fileName);
     final isAudio = isAudioName(d.fileName);
@@ -925,7 +925,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!done) {
       // unfinished download: one compact row whose background fills from the
       // left as the download moves on
-      final tint = failed ? cs.error : kind.color;
+      final tint = failed ? cs.error : cs.primary;
       final p = d.total > 0 ? d.progress : 0.0;
       final pct = d.total > 0 ? '${(p * 100).floor()}%' : '…';
       final right = running
@@ -981,11 +981,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     height: 3),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+              padding: const EdgeInsets.fromLTRB(12, 7, 2, 9),
               child: Row(children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
                     color: tint.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(13),
@@ -1005,9 +1005,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               fontWeight: FontWeight.w700,
-                              fontSize: 15.5,
-                              height: 1.25)),
-                      const SizedBox(height: 4),
+                              fontSize: 14.5,
+                              height: 1.2)),
+                      const SizedBox(height: 2),
                       Text(
                           d.total > 0
                               ? '$pct  |  $sizeText'
@@ -1079,7 +1079,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _toggle(d);
         },
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+          padding: const EdgeInsets.fromLTRB(12, 6, 2, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1087,11 +1087,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (done && !selected && (isVideo || isAudio || isImage || isApk))
-                    MediaThumb(path: d.savePath, size: 72, coverFile: d.thumb)
+                    MediaThumb(path: d.savePath, size: 52, coverFile: d.thumb)
                   else
                     Container(
-                      width: done ? 56 : 44,
-                      height: done ? 56 : 44,
+                      width: done ? 48 : 44,
+                      height: done ? 48 : 44,
                       decoration: BoxDecoration(
                         color: kind.color.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(13),
@@ -1113,7 +1113,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: nameStyle),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 2),
                               if (isVideo || isAudio)
                                 // type icon, length and size, like a player list
                                 Row(children: [
