@@ -3,6 +3,10 @@ import '../audio_extract.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'dart:io';
+
+import 'package:share_plus/share_plus.dart';
+
 import '../app_share.dart';
 import '../browser/download_prompt.dart';
 import '../download_manager.dart';
@@ -335,11 +339,18 @@ class _HomeScreenState extends State<HomeScreen> {
               title: const T('Redownload'),
               onTap: () => Navigator.pop(ctx, 'redo'),
             ),
-            ListTile(
-              leading: const Icon(Icons.link_rounded),
-              title: const T('Copy link'),
-              onTap: () => Navigator.pop(ctx, 'copy'),
-            ),
+            if (d.status == DlStatus.completed)
+              ListTile(
+                leading: const Icon(Icons.share_rounded),
+                title: const T('Share'),
+                onTap: () => Navigator.pop(ctx, 'share'),
+              ),
+            if (d.url.startsWith('http'))
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const T('Copy link'),
+                onTap: () => Navigator.pop(ctx, 'copy'),
+              ),
             ListTile(
               leading: const Icon(Icons.playlist_remove_rounded),
               title: const T('Remove from list'),
@@ -357,12 +368,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (choice == 'copy') {
-      await Clipboard.setData(ClipboardData(text: d.url));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: T('Link copied')));
-      }
+      await _copyLink(d);
+    } else if (choice == 'share') {
+      await _shareFile(d);
     } else if (choice == 'external') {
       await openExternal(d.savePath);
     } else if (choice == 'audio') {
@@ -373,6 +381,65 @@ class _HomeScreenState extends State<HomeScreen> {
       await dm.remove(d);
     } else if (choice == 'delete') {
       await dm.remove(d, deleteFile: true);
+    }
+  }
+
+  /// Copies the link; if the phone refuses the clipboard, the link is shown
+  /// so it can still be copied by hand.
+  Future<void> _copyLink(DownloadItem d) async {
+    final link = d.url.trim();
+    var ok = true;
+    try {
+      await Clipboard.setData(ClipboardData(text: link));
+      // read it back: some phones silently ignore the write
+      final back = await Clipboard.getData('text/plain');
+      if (back?.text != null && back!.text != link) ok = false;
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          behavior: SnackBarBehavior.floating, content: T('Link copied')));
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const T('Link'),
+        content: SelectableText(link),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const T('Close')),
+          FilledButton(
+              onPressed: () {
+                Share.share(link);
+                Navigator.pop(ctx);
+              },
+              child: const T('Share')),
+        ],
+      ),
+    );
+  }
+
+  /// Sends the finished file itself to another app (WhatsApp, Bluetooth...).
+  Future<void> _shareFile(DownloadItem d) async {
+    final f = File(d.savePath);
+    if (!await f.exists()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: T('File not found. It may have been moved or deleted.')));
+      return;
+    }
+    try {
+      await Share.shareXFiles([XFile(d.savePath, name: d.fileName)],
+          subject: cleanFileName(d.fileName));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: T('Could not share this file')));
     }
   }
 

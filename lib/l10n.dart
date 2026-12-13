@@ -517,6 +517,8 @@ const Map<String, String> _bn = {
   'years ago': 'বছর আগে',
   'will be freed. The files are deleted from your phone.': 'খালি হবে। ফাইলগুলো ফোন থেকে মুছে যাবে।',
   'Other': 'অন্যান্য',
+  'Could not share this file': 'এই ফাইল শেয়ার করা গেল না',
+  'File not found. It may have been moved or deleted.': 'ফাইল পাওয়া যায়নি। হয়তো সরানো বা মোছা হয়েছে।',
   'In progress': 'চলছে',
   'Biggest': 'সবচেয়ে বড়',
   'Types': 'ধরন',
