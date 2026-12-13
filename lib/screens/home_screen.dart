@@ -921,6 +921,150 @@ class _HomeScreenState extends State<HomeScreen> {
     final sizeLabel = formatBytes(d.total > 0 ? d.total : d.downloaded);
 
     final selected = _sel.contains(d.id);
+
+    if (!done) {
+      // unfinished download: one compact row whose background fills from the
+      // left as the download moves on
+      final tint = failed ? cs.error : kind.color;
+      final p = d.total > 0 ? d.progress : 0.0;
+      final pct = d.total > 0 ? '${(p * 100).floor()}%' : '…';
+      final right = running
+          ? '${formatBytes(d.speed)}/s'
+          : failed
+              ? tr('Failed')
+              : tr(dm.waitReason(d) ?? 'Paused');
+      return Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        color: selected ? cs.primaryContainer : null,
+        child: InkWell(
+          onTap: _selecting ? () => _toggle(d) : null,
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            _toggle(d);
+          },
+          child: Stack(children: [
+            Positioned.fill(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: p),
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, __) => Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: v.clamp(0.0, 1.0),
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [
+                          tint.withValues(alpha: 0.10),
+                          tint.withValues(alpha: 0.30),
+                        ]),
+                        border: Border(
+                            right: BorderSide(
+                                color: tint.withValues(alpha: 0.7), width: 2)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (running)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: FlowBar(
+                    value: d.total > 0 ? d.progress : null,
+                    running: true,
+                    color: tint,
+                    height: 3),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+              child: Row(children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: selected
+                      ? Icon(Icons.check_circle_rounded,
+                          color: cs.primary, size: 26)
+                      : Icon(kind.icon, color: tint, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(cleanFileName(d.fileName),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15.5,
+                              height: 1.25)),
+                      const SizedBox(height: 4),
+                      Text(
+                          d.total > 0
+                              ? '$pct  |  $sizeText'
+                              : formatBytes(d.downloaded),
+                          style: TextStyle(
+                              fontSize: 13, color: cs.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(right,
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: failed ? cs.error : cs.onSurfaceVariant)),
+                    if (running)
+                      Text(formatEta(d),
+                          style: TextStyle(
+                              fontSize: 12, color: cs.onSurfaceVariant)),
+                  ],
+                ),
+                if (_selecting)
+                  Checkbox(value: selected, onChanged: (_) => _toggle(d))
+                else ...[
+                  IconButton(
+                    tooltip: running
+                        ? tr('Pause')
+                        : failed
+                            ? tr('Retry')
+                            : tr('Resume'),
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                        running
+                            ? Icons.pause_circle_outline_rounded
+                            : failed
+                                ? Icons.refresh_rounded
+                                : Icons.play_circle_outline_rounded,
+                        size: 30),
+                    onPressed: () => running ? dm.pause(d) : dm.start(d),
+                  ),
+                  IconButton(
+                    tooltip: tr('More'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.more_vert_rounded),
+                    onPressed: () => _confirmRemove(d),
+                  ),
+                ],
+              ]),
+            ),
+          ]),
+        ),
+      );
+    }
+
     return Card(
       margin: EdgeInsets.zero,
       color: selected ? cs.primaryContainer : null,
