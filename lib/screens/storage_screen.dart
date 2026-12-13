@@ -47,8 +47,20 @@ class _StorageScreenState extends State<StorageScreen> {
     if (const ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'].contains(e)) {
       return 'audio';
     }
+    if (const ['zip', 'rar', '7z', 'tar', 'gz', 'xz', 'bz2'].contains(e)) {
+      return 'zip';
+    }
+    if (const ['apk', 'xapk', 'apks'].contains(e)) return 'app';
     return 'other';
   }
+
+  static const _cats = <(String, String, IconData, Color)>[
+    ('video', 'Video', Icons.movie_rounded, Color(0xFFEF4444)),
+    ('audio', 'Audio', Icons.music_note_rounded, Color(0xFF8B5CF6)),
+    ('zip', 'Zip', Icons.folder_zip_rounded, Color(0xFFF59E0B)),
+    ('app', 'Apps', Icons.android_rounded, Color(0xFF22C55E)),
+    ('other', 'Other', Icons.insert_drive_file_rounded, Color(0xFF64748B)),
+  ];
 
   Future<void> _load() async {
     final rows = <_Row>[];
@@ -114,10 +126,229 @@ class _StorageScreenState extends State<StorageScreen> {
         ? _rows
         : [for (final r in _rows) if (_kind(r.item.fileName) == _filter) r];
     final total = _sum(_rows);
-    final vid = _sum(_rows.where((r) => _kind(r.item.fileName) == 'video'));
-    final aud = _sum(_rows.where((r) => _kind(r.item.fileName) == 'audio'));
-    final oth = total - vid - aud;
+    final per = <String, int>{
+      for (final c in _cats)
+        c.$1: _sum(_rows.where((r) => _kind(r.item.fileName) == c.$1))
+    };
+    final cnt = <String, int>{
+      for (final c in _cats)
+        c.$1: _rows.where((r) => _kind(r.item.fileName) == c.$1).length
+    };
     final picked = [for (final r in _rows) if (_sel.contains(r.item.id)) r];
+    final cats = [for (final c in _cats) if (cnt[c.$1]! > 0) c];
+
+    Widget header() => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  cs.primaryContainer.withOpacity(0.55),
+                  cs.surfaceContainerHighest.withOpacity(0.35),
+                ],
+              ),
+              border: Border.all(color: cs.outline.withOpacity(0.15)),
+            ),
+            child: Row(children: [
+              // the ring fills up when the page opens
+              TweenAnimationBuilder<double>(
+                key: ValueKey('${_rows.length}_$total'),
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 900),
+                curve: Curves.easeOutCubic,
+                builder: (_, t, __) => SizedBox(
+                  width: 124,
+                  height: 124,
+                  child: CustomPaint(
+                    painter: _RingPainter([
+                      for (final c in _cats) (per[c.$1]!, c.$4),
+                    ], cs.outline.withOpacity(0.18), t,
+                        _filter == 'all' ? null : _filter, _cats),
+                    child: Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text('${_rows.length}',
+                            style: const TextStyle(
+                                fontSize: 24, fontWeight: FontWeight.w800)),
+                        Text(tr('files'),
+                            style: TextStyle(
+                                fontSize: 11.5, color: cs.onSurfaceVariant)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(formatBytes(total),
+                          style: const TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5)),
+                      Text(tr('used by SDM downloads'),
+                          style: TextStyle(
+                              fontSize: 12.5, color: cs.onSurfaceVariant)),
+                      const SizedBox(height: 8),
+                      Text(
+                          _filter == 'all'
+                              ? tr('Tap a type to see its files')
+                              : '${tr(_cats.firstWhere((c) => c.$1 == _filter).$2)} · ${formatBytes(per[_filter]!)}',
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: cs.primary)),
+                    ]),
+              ),
+            ]),
+          ),
+        );
+
+    Widget tiles() => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: LayoutBuilder(builder: (_, bc) {
+            final w = (bc.maxWidth - 10) / 2;
+            return Wrap(spacing: 10, runSpacing: 10, children: [
+              for (final c in cats)
+                SizedBox(
+                  width: w,
+                  child: Material(
+                    color: _filter == c.$1
+                        ? c.$4.withOpacity(0.20)
+                        : cs.surfaceContainerHighest.withOpacity(0.35),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(
+                          color: _filter == c.$1
+                              ? c.$4
+                              : cs.outline.withOpacity(0.12),
+                          width: _filter == c.$1 ? 1.6 : 1),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => setState(
+                          () => _filter = _filter == c.$1 ? 'all' : c.$1),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                      color: c.$4.withOpacity(0.18),
+                                      borderRadius: BorderRadius.circular(11)),
+                                  child: Icon(c.$3, color: c.$4, size: 20),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(tr(c.$2),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15)),
+                                ),
+                                Text(
+                                    '${total == 0 ? 0 : (per[c.$1]! * 100 / total).round()}%',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: c.$4)),
+                              ]),
+                              const SizedBox(height: 10),
+                              Text(formatBytes(per[c.$1]!),
+                                  style: const TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800)),
+                              Text('${cnt[c.$1]} ${tr('files')}',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: cs.onSurfaceVariant)),
+                              const SizedBox(height: 8),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: total == 0 ? 0 : per[c.$1]! / total,
+                                  minHeight: 5,
+                                  color: c.$4,
+                                  backgroundColor: c.$4.withOpacity(0.14),
+                                ),
+                              ),
+                            ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]);
+          }),
+        );
+
+    Widget row(_Row r) {
+      final on = _sel.contains(r.item.id);
+      final cat = _cats.firstWhere((c) => c.$1 == _kind(r.item.fileName));
+      final share = _rows.isEmpty
+          ? 0.0
+          : (r.size / _rows.first.size).clamp(0.0, 1.0);
+      void toggle() =>
+          setState(() => on ? _sel.remove(r.item.id) : _sel.add(r.item.id));
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 12),
+        child: Material(
+          color: on
+              ? cs.primaryContainer.withOpacity(0.35)
+              : cs.surfaceContainerHighest.withOpacity(0.35),
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: toggle,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(children: [
+                MediaThumb(
+                    path: r.item.savePath, size: 60, coverFile: r.item.thumb),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(cleanFileName(r.item.fileName),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600, height: 1.25)),
+                      const SizedBox(height: 4),
+                      Text('${formatBytes(r.size)} · ${_age(r.when)}',
+                          style: TextStyle(
+                              fontSize: 12.5, color: cs.onSurfaceVariant)),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                            value: share,
+                            minHeight: 3,
+                            color: cat.$4,
+                            backgroundColor: cat.$4.withOpacity(0.14)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                    on
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked,
+                    color: on ? cs.primary : cs.onSurfaceVariant),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -138,197 +369,27 @@ class _StorageScreenState extends State<StorageScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(22),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        cs.primaryContainer.withOpacity(0.55),
-                        cs.surfaceContainerHighest.withOpacity(0.35),
-                      ],
-                    ),
-                    border: Border.all(color: cs.outline.withOpacity(0.15)),
-                  ),
-                  child: Row(children: [
-                    SizedBox(
-                      width: 104,
-                      height: 104,
-                      child: CustomPaint(
-                        painter: _RingPainter([
-                          (vid, const Color(0xFFEF4444)),
-                          (aud, const Color(0xFF8B5CF6)),
-                          (oth, const Color(0xFF64748B)),
-                        ], cs.outline.withOpacity(0.18)),
-                        child: Center(
-                          child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('${_rows.length}',
-                                    style: const TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w800)),
-                                Text(tr('files'),
-                                    style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: cs.onSurfaceVariant)),
-                              ]),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(formatBytes(total),
-                                style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.5)),
-                            Text(tr('used by SDM downloads'),
-                                style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: cs.onSurfaceVariant)),
-                            const SizedBox(height: 10),
-                            for (final l in [
-                              ('Video', vid, const Color(0xFFEF4444)),
-                              ('Audio', aud, const Color(0xFF8B5CF6)),
-                              ('Other', oth, const Color(0xFF64748B)),
-                            ])
-                              if (l.$2 > 0)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 3),
-                                  child: Row(children: [
-                                    Container(
-                                        width: 9,
-                                        height: 9,
-                                        decoration: BoxDecoration(
-                                            color: l.$3,
-                                            shape: BoxShape.circle)),
-                                    const SizedBox(width: 8),
-                                    Text(tr(l.$1),
-                                        style: const TextStyle(fontSize: 13)),
-                                    const Spacer(),
-                                    Text(
-                                        '${total == 0 ? 0 : (l.$2 * 100 / total).round()}%',
-                                        style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: cs.onSurfaceVariant)),
-                                  ]),
-                                ),
-                          ]),
-                    ),
-                  ]),
-                ),
-              ),
-              SizedBox(
-                height: 48,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final f in [
-                      ('all', 'All', total),
-                      ('video', 'Video', vid),
-                      ('audio', 'Audio', aud),
-                      ('other', 'Other', oth),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8, top: 6, bottom: 6),
-                        child: ChoiceChip(
-                          label: Text('${tr(f.$2)} · ${formatBytes(f.$3)}'),
-                          selected: _filter == f.$1,
-                          onSelected: (_) => setState(() => _filter = f.$1),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
               Expanded(
-                child: shown.isEmpty
-                    ? Center(
-                        child: T('Nothing here',
-                            style: TextStyle(color: cs.onSurfaceVariant)))
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                        itemCount: shown.length,
-                        itemBuilder: (_, i) {
-                          final r = shown[i];
-                          final on = _sel.contains(r.item.id);
-                          final share = _rows.isEmpty
-                              ? 0.0
-                              : (r.size / _rows.first.size).clamp(0.0, 1.0);
-                          void toggle() => setState(
-                              () => on ? _sel.remove(r.item.id) : _sel.add(r.item.id));
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Material(
-                              color: on
-                                  ? cs.primaryContainer.withOpacity(0.35)
-                                  : cs.surfaceContainerHighest.withOpacity(0.35),
-                              borderRadius: BorderRadius.circular(16),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(16),
-                                onTap: toggle,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Row(children: [
-                                    MediaThumb(
-                                        path: r.item.savePath,
-                                        size: 60,
-                                        coverFile: r.item.thumb),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(cleanFileName(r.item.fileName),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                  height: 1.25)),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                              '${formatBytes(r.size)} · ${_age(r.when)}',
-                                              style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  color: cs.onSurfaceVariant)),
-                                          const SizedBox(height: 6),
-                                          ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(3),
-                                            child: LinearProgressIndicator(
-                                                value: share,
-                                                minHeight: 3,
-                                                backgroundColor: cs.outline
-                                                    .withOpacity(0.15)),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Icon(
-                                        on
-                                            ? Icons.check_circle_rounded
-                                            : Icons.radio_button_unchecked,
-                                        color: on
-                                            ? cs.primary
-                                            : cs.onSurfaceVariant),
-                                  ]),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
+                child: CustomScrollView(slivers: [
+                  SliverToBoxAdapter(child: header()),
+                  SliverToBoxAdapter(child: tiles()),
+                  if (shown.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(40),
+                        child: Center(
+                            child: T('Nothing here',
+                                style:
+                                    TextStyle(color: cs.onSurfaceVariant))),
                       ),
+                    )
+                  else
+                    SliverList.builder(
+                      itemCount: shown.length,
+                      itemBuilder: (_, i) => row(shown[i]),
+                    ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                ]),
               ),
               if (picked.isNotEmpty)
                 SafeArea(
@@ -354,17 +415,20 @@ class _StorageScreenState extends State<StorageScreen> {
   }
 }
 
-/// Round chart of the storage split (video / audio / other).
+/// Round chart of the storage split. [t] (0..1) grows the ring; the chosen
+/// type is drawn thicker.
 class _RingPainter extends CustomPainter {
   final List<(int, Color)> parts;
   final Color track;
-  _RingPainter(this.parts, this.track);
+  final double t;
+  final String? focus;
+  final List<(String, String, IconData, Color)> cats;
+  _RingPainter(this.parts, this.track, this.t, this.focus, this.cats);
 
   @override
   void paint(Canvas canvas, Size size) {
-    const w = 12.0;
-    final rect = Offset.zero & size;
-    final r = rect.deflate(w / 2);
+    const w = 13.0;
+    final r = (Offset.zero & size).deflate(w);
     final p = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = w
@@ -373,18 +437,23 @@ class _RingPainter extends CustomPainter {
     final total = parts.fold<int>(0, (a, b) => a + b.$1);
     if (total <= 0) return;
     var start = -1.5708;
-    const gap = 0.10;
-    final live = parts.where((e) => e.$1 > 0).toList();
-    for (final e in live) {
-      var sweep = 6.2832 * e.$1 / total;
-      final g = live.length > 1 ? gap : 0.0;
+    final live = [
+      for (var i = 0; i < parts.length; i++)
+        if (parts[i].$1 > 0) i
+    ];
+    final g = live.length > 1 ? 0.12 : 0.0;
+    for (final i in live) {
+      final sweep = 6.2832 * parts[i].$1 / total * t;
+      final on = focus == null || focus == cats[i].$1;
+      p.strokeWidth = focus == cats[i].$1 ? w + 4 : w;
       if (sweep - g > 0.02) {
-        canvas.drawArc(r, start + g / 2, sweep - g, false, p..color = e.$2);
+        canvas.drawArc(r, start + g / 2, sweep - g, false,
+            p..color = parts[i].$2.withOpacity(on ? 1 : 0.28));
       }
       start += sweep;
     }
   }
 
   @override
-  bool shouldRepaint(_RingPainter o) => o.parts != parts || o.track != track;
+  bool shouldRepaint(_RingPainter o) => true;
 }
