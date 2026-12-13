@@ -181,31 +181,91 @@ class _StorageScreenState extends State<StorageScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(formatBytes(total),
-                          style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5)),
-                      Text(tr('used by SDM downloads'),
-                          style: TextStyle(
-                              fontSize: 12.5, color: cs.onSurfaceVariant)),
-                      const SizedBox(height: 8),
-                      Text(
-                          _filter == 'all'
-                              ? tr('Tap a type to see its files')
-                              : '${tr(_cats.firstWhere((c) => c.$1 == _filter).$2)} · ${formatBytes(per[_filter]!)}',
-                          style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: cs.primary)),
-                    ]),
+                child: Column(children: [
+                  for (final c in cats)
+                    InkWell(
+                      onTap: () => setState(
+                          () => _filter = _filter == c.$1 ? 'all' : c.$1),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                            border: Border(
+                                bottom: BorderSide(
+                                    color: cs.outline.withOpacity(0.18)))),
+                        child: Row(children: [
+                          Container(
+                              width: 9,
+                              height: 9,
+                              decoration: BoxDecoration(
+                                  color: c.$4, shape: BoxShape.circle)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: Text(tr(c.$2),
+                                  style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: _filter == c.$1
+                                          ? FontWeight.w800
+                                          : FontWeight.w500))),
+                          Text(formatBytes(per[c.$1]!),
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.$4)),
+                          SizedBox(
+                            width: 44,
+                            child: Text(
+                                '${total == 0 ? '0' : (per[c.$1]! * 100 / total).toStringAsFixed(1)}%',
+                                textAlign: TextAlign.end,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: cs.onSurfaceVariant)),
+                          ),
+                        ]),
+                      ),
+                    ),
+                ]),
               ),
             ]),
+          ),
+        );
+
+    Widget summary() => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest.withOpacity(0.35),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              runSpacing: 4,
+              children: [
+                for (final e in [
+                  ('Total', formatBytes(total)),
+                  ('Files', '${_rows.length}'),
+                  ('Types', '${cats.length}'),
+                  (
+                    'Biggest',
+                    _rows.isEmpty ? '-' : formatBytes(_rows.first.size)
+                  ),
+                ])
+                  Text.rich(TextSpan(children: [
+                    TextSpan(
+                        text: '${tr(e.$1)}: ',
+                        style: TextStyle(
+                            fontSize: 13, color: cs.onSurfaceVariant)),
+                    TextSpan(
+                        text: e.$2,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: cs.primary)),
+                  ])),
+              ],
+            ),
           ),
         );
 
@@ -372,6 +432,7 @@ class _StorageScreenState extends State<StorageScreen> {
               Expanded(
                 child: CustomScrollView(slivers: [
                   SliverToBoxAdapter(child: header()),
+                  SliverToBoxAdapter(child: summary()),
                   SliverToBoxAdapter(child: tiles()),
                   if (shown.isEmpty)
                     SliverToBoxAdapter(
