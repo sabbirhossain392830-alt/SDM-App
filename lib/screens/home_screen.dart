@@ -19,6 +19,7 @@ import 'home_hero.dart';
 import '../flow_widgets.dart';
 import '../l10n.dart';
 import '../media_thumb.dart';
+import '../player/player_screen.dart' show cleanFileName;
 
 enum _Filter { all, active, completed }
 
@@ -623,7 +624,6 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           const UpdateBanner(),
           if (!_hasAccess) _accessBanner(),
-          _summary(),
           _filters(),
           Expanded(
             // Pull down to refresh, like Chrome.
@@ -639,24 +639,67 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) => TweenAnimationBuilder<double>(
-                        key: ValueKey('t_${items[i].id}'),
-                        tween: Tween(begin: 0, end: 1),
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, v, child) => Opacity(
-                          opacity: v,
-                          child: Transform.translate(
-                              offset: Offset(0, (1 - v) * 14), child: child),
-                        ),
-                        child: _tile(items[i]),
-                      ),
-                    ),
+                  : Builder(builder: (_) {
+                      // "In progress" and "Completed" sections under All
+                      final prog = [
+                        for (final e in items)
+                          if (e.status != DlStatus.completed) e
+                      ];
+                      final fin = [
+                        for (final e in items)
+                          if (e.status == DlStatus.completed) e
+                      ];
+                      final group = _filter == _Filter.all &&
+                          prog.isNotEmpty &&
+                          fin.isNotEmpty;
+                      final entries = <Object>[
+                        if (group) ...[
+                          'In progress',
+                          ...prog,
+                          'Completed',
+                          ...fin
+                        ] else
+                          ...items,
+                      ];
+                      return ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                        itemCount: entries.length,
+                        itemBuilder: (_, i) {
+                          final e = entries[i];
+                          if (e is String) {
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+                              child: Text(tr(e).toUpperCase(),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.1,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant)),
+                            );
+                          }
+                          final d = e as DownloadItem;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: TweenAnimationBuilder<double>(
+                              key: ValueKey('t_${d.id}'),
+                              tween: Tween(begin: 0, end: 1),
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, v, child) => Opacity(
+                                opacity: v,
+                                child: Transform.translate(
+                                    offset: Offset(0, (1 - v) * 14),
+                                    child: child),
+                              ),
+                              child: _tile(d),
+                            ),
+                          );
+                        },
+                      );
+                    }),
             ),
           ),
         ],
@@ -692,139 +735,48 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
   }
 
-  Widget _summary() {
-    final cs = Theme.of(context).colorScheme;
-    final active =
-        dm.items.where((e) => e.status == DlStatus.downloading).toList();
-    final speed = active.fold<double>(0, (a, b) => a + b.speed);
-    final done =
-        dm.items.where((e) => e.status == DlStatus.completed).length;
-
-    // on/off switch: shown while there is something running or paused
-    final showSwitch = dm.hasUnfinished;
-    final on = dm.anyRunning;
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: [cs.primary, Color.lerp(cs.primary, Colors.indigo, 0.55)!],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: FlowWaves(
-        active: active.isNotEmpty,
-        energy: (speed / (8 * 1024 * 1024)).clamp(0.0, 1.0),
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 7, 16, 1),
-          child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    T('Current speed',
-                        style: TextStyle(
-                            color: cs.onPrimary.withValues(alpha: 0.8),
-                            fontSize: 12)),
-                    const SizedBox(height: 0),
-                    Text('${formatBytes(speed)}/s',
-                        style: TextStyle(
-                            color: cs.onPrimary,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5)),
-                  ],
-                ),
-              ),
-              _stat(cs, '${active.length}', 'Active'),
-              const SizedBox(width: 20),
-              _stat(cs, '$done', 'Done'),
-            ],
-          ),
-          if (showSwitch) ...[
-            const SizedBox(height: 2),
-            Divider(height: 1, color: cs.onPrimary.withValues(alpha: 0.25)),
-            const SizedBox(height: 0),
-            Row(
-              children: [
-                Icon(on ? Icons.downloading_rounded : Icons.pause_circle_outline,
-                    size: 18, color: cs.onPrimary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(tr(on ? 'Downloads on' : 'Downloads off'),
-                      style: TextStyle(
-                          color: cs.onPrimary,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5)),
-                ),
-                SizedBox(
-                  height: 28,
-                  child: FittedBox(
-                    child: Switch(
-                      value: on,
-                      onChanged: dm.setDownloadsOn,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      activeThumbColor: cs.primary,
-                      activeTrackColor: cs.onPrimary,
-                      inactiveThumbColor: cs.onPrimary,
-                      inactiveTrackColor: cs.onPrimary.withValues(alpha: 0.3),
-                      trackOutlineColor:
-                          WidgetStateProperty.all(Colors.transparent),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _stat(ColorScheme cs, String value, String label) => Column(
-        children: [
-          Text(value,
-              style: TextStyle(
-                  color: cs.onPrimary,
-                  fontSize: 19,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700)),
-          Text(tr(label),
-              style: TextStyle(
-                  color: cs.onPrimary.withValues(alpha: 0.8),
-                  fontSize: 11.5,
-                  height: 1.1)),
-        ],
-      );
-
   Widget _filters() {
-    Widget chip(String label, _Filter f) => Padding(
+    final cs = Theme.of(context).colorScheme;
+    final nAll = dm.items.length;
+    final nDone =
+        dm.items.where((e) => e.status == DlStatus.completed).length;
+    final nActive = nAll - nDone;
+    Widget chip(String label, _Filter f, int n) => Padding(
           padding: const EdgeInsets.only(right: 8),
           child: ChoiceChip(
-            label: Text(tr(label)),
+            label: Text('${tr(label)}  $n'),
             selected: _filter == f,
             showCheckmark: false,
+            visualDensity: VisualDensity.compact,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20)),
             onSelected: (_) => setState(() => _filter = f),
           ),
         );
+    final on = dm.anyRunning;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 6, 12, 8),
       child: Row(
         children: [
-          chip('All', _Filter.all),
-          chip('Active', _Filter.active),
-          chip('Completed', _Filter.completed),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                chip('All', _Filter.all, nAll),
+                chip('Active', _Filter.active, nActive),
+                chip('Completed', _Filter.completed, nDone),
+              ]),
+            ),
+          ),
+          // pause / resume everything
+          if (dm.hasUnfinished)
+            IconButton.filledTonal(
+              tooltip: tr(on ? 'Downloads on' : 'Downloads off'),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(on ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: on ? cs.primary : cs.onSurfaceVariant),
+              onPressed: () => dm.setDownloadsOn(!on),
+            ),
         ],
       ),
     );
@@ -946,7 +898,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(d.fileName,
+                              Text(cleanFileName(d.fileName),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: nameStyle),
@@ -980,7 +932,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         fontSize: 13, color: statusColor)),
                             ],
                           )
-                        : Text(d.fileName,
+                        : Text(cleanFileName(d.fileName),
                             maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                             style: nameStyle),
@@ -1020,52 +972,78 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               if (!done) ...[
-                const SizedBox(height: 10),
-                // progress line with a light travelling along it
+                const SizedBox(height: 12),
                 Padding(
                   padding: const EdgeInsets.only(right: 10),
-                  child: FlowBar(
-                    value: d.total > 0 ? d.progress : (running ? null : 0),
-                    running: running,
-                    color: failed ? cs.error : kind.color,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                // MB on the left, percent on the right
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(sizeText,
-                          style: const TextStyle(
-                              fontSize: 13.5, fontWeight: FontWeight.w600)),
-                      Text(percent,
-                          style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
-                              color: failed ? cs.error : kind.color)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 2),
-                // status / speed + ETA on the left, note on the right
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(status,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                TextStyle(fontSize: 12.5, color: statusColor)),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    decoration: BoxDecoration(
+                      color: (failed ? cs.error : kind.color)
+                          .withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(sizeText,
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: (failed ? cs.error : kind.color)
+                                  .withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(percent,
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: failed ? cs.error : kind.color)),
+                          ),
+                        ],
                       ),
-                      if (!d.rangeSupported && d.total > 0)
-                        T('Single stream · no resume',
-                            style:
-                                TextStyle(fontSize: 11, color: cs.outline)),
-                    ],
+                      const SizedBox(height: 9),
+                      FlowBar(
+                        value: d.total > 0 ? d.progress : (running ? null : 0),
+                        running: running,
+                        color: failed ? cs.error : kind.color,
+                        height: 9,
+                      ),
+                      const SizedBox(height: 9),
+                      Row(
+                        children: [
+                          Icon(
+                              failed
+                                  ? Icons.error_outline_rounded
+                                  : running
+                                      ? Icons.bolt_rounded
+                                      : Icons.pause_circle_outline_rounded,
+                              size: 16,
+                              color: failed
+                                  ? cs.error
+                                  : running
+                                      ? kind.color
+                                      : cs.onSurfaceVariant),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(status,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 12.5, color: statusColor)),
+                          ),
+                          if (!d.rangeSupported && d.total > 0)
+                            T('Single stream · no resume',
+                                style:
+                                    TextStyle(fontSize: 11, color: cs.outline)),
+                        ],
+                      ),
+                    ]),
                   ),
                 ),
               ],
