@@ -948,12 +948,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(colors: [
-                          tint.withValues(alpha: 0.10),
-                          tint.withValues(alpha: 0.30),
+                          tint.withValues(alpha: 0.18),
+                          tint.withValues(alpha: 0.46),
                         ]),
                         border: Border(
                             right: BorderSide(
-                                color: tint.withValues(alpha: 0.7), width: 2)),
+                                color: tint.withValues(alpha: 0.9), width: 2)),
                       ),
                     ),
                   ),
@@ -978,7 +978,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.16),
+                    color: tint.withValues(alpha: 0.24),
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: selected
@@ -1070,7 +1070,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _toggle(d);
         },
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 2, 6),
+          padding: const EdgeInsets.fromLTRB(12, 9, 2, 9),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1078,11 +1078,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (done && !selected && (isVideo || isAudio || isImage || isApk))
-                    MediaThumb(path: d.savePath, size: 52, coverFile: d.thumb)
+                    MediaThumb(path: d.savePath, size: 60, coverFile: d.thumb)
                   else
                     Container(
-                      width: done ? 48 : 44,
-                      height: done ? 48 : 44,
+                      width: done ? 54 : 44,
+                      height: done ? 54 : 44,
                       decoration: BoxDecoration(
                         color: kind.color.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(13),
