@@ -716,17 +716,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         for (final e in items)
                           if (e.status == DlStatus.completed) e
                       ];
-                      final group = _filter == _Filter.all &&
-                          prog.isNotEmpty &&
-                          fin.isNotEmpty;
                       final entries = <Object>[
-                        if (group) ...[
-                          'In progress',
-                          ...prog,
-                          'Completed',
-                          ...fin
-                        ] else
-                          ...items,
+                        if (_filter == _Filter.all) ...[...prog, ...fin] else ...items,
                       ];
                       return ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
