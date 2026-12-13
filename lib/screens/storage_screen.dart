@@ -139,62 +139,93 @@ class _StorageScreenState extends State<StorageScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Column(children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(formatBytes(total),
-                          style: const TextStyle(
-                              fontSize: 30, fontWeight: FontWeight.w800)),
-                      Text('${_rows.length} ${tr('files')} · ${tr('used by SDM downloads')}',
-                          style: TextStyle(color: cs.onSurfaceVariant)),
-                      const SizedBox(height: 12),
-                      if (total > 0)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: SizedBox(
-                            height: 10,
-                            child: Row(children: [
-                              if (vid > 0)
-                                Expanded(
-                                    flex: (vid * 1000 ~/ total).clamp(1, 1000),
-                                    child: Container(
-                                        color: const Color(0xFFEF4444))),
-                              if (aud > 0)
-                                Expanded(
-                                    flex: (aud * 1000 ~/ total).clamp(1, 1000),
-                                    child: Container(
-                                        color: const Color(0xFF8B5CF6))),
-                              if (oth > 0)
-                                Expanded(
-                                    flex: (oth * 1000 ~/ total).clamp(1, 1000),
-                                    child: Container(
-                                        color: const Color(0xFF64748B))),
-                            ]),
-                          ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(22),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        cs.primaryContainer.withOpacity(0.55),
+                        cs.surfaceContainerHighest.withOpacity(0.35),
+                      ],
+                    ),
+                    border: Border.all(color: cs.outline.withOpacity(0.15)),
+                  ),
+                  child: Row(children: [
+                    SizedBox(
+                      width: 104,
+                      height: 104,
+                      child: CustomPaint(
+                        painter: _RingPainter([
+                          (vid, const Color(0xFFEF4444)),
+                          (aud, const Color(0xFF8B5CF6)),
+                          (oth, const Color(0xFF64748B)),
+                        ], cs.outline.withOpacity(0.18)),
+                        child: Center(
+                          child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('${_rows.length}',
+                                    style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800)),
+                                Text(tr('files'),
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: cs.onSurfaceVariant)),
+                              ]),
                         ),
-                      const SizedBox(height: 10),
-                      Wrap(spacing: 16, runSpacing: 4, children: [
-                        for (final l in [
-                          ('Video', vid, const Color(0xFFEF4444)),
-                          ('Audio', aud, const Color(0xFF8B5CF6)),
-                          ('Other', oth, const Color(0xFF64748B)),
-                        ])
-                          if (l.$2 > 0)
-                            Row(mainAxisSize: MainAxisSize.min, children: [
-                              Container(
-                                  width: 9,
-                                  height: 9,
-                                  decoration: BoxDecoration(
-                                      color: l.$3, shape: BoxShape.circle)),
-                              const SizedBox(width: 6),
-                              Text('${tr(l.$1)}  ${formatBytes(l.$2)}',
-                                  style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: cs.onSurfaceVariant)),
-                            ]),
-                      ]),
-                    ]),
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(formatBytes(total),
+                                style: const TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5)),
+                            Text(tr('used by SDM downloads'),
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: cs.onSurfaceVariant)),
+                            const SizedBox(height: 10),
+                            for (final l in [
+                              ('Video', vid, const Color(0xFFEF4444)),
+                              ('Audio', aud, const Color(0xFF8B5CF6)),
+                              ('Other', oth, const Color(0xFF64748B)),
+                            ])
+                              if (l.$2 > 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 3),
+                                  child: Row(children: [
+                                    Container(
+                                        width: 9,
+                                        height: 9,
+                                        decoration: BoxDecoration(
+                                            color: l.$3,
+                                            shape: BoxShape.circle)),
+                                    const SizedBox(width: 8),
+                                    Text(tr(l.$1),
+                                        style: const TextStyle(fontSize: 13)),
+                                    const Spacer(),
+                                    Text(
+                                        '${total == 0 ? 0 : (l.$2 * 100 / total).round()}%',
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: cs.onSurfaceVariant)),
+                                  ]),
+                                ),
+                          ]),
+                    ),
+                  ]),
+                ),
               ),
               SizedBox(
                 height: 48,
@@ -321,4 +352,39 @@ class _StorageScreenState extends State<StorageScreen> {
             ]),
     );
   }
+}
+
+/// Round chart of the storage split (video / audio / other).
+class _RingPainter extends CustomPainter {
+  final List<(int, Color)> parts;
+  final Color track;
+  _RingPainter(this.parts, this.track);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const w = 12.0;
+    final rect = Offset.zero & size;
+    final r = rect.deflate(w / 2);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(r, 0, 6.2832, false, p..color = track);
+    final total = parts.fold<int>(0, (a, b) => a + b.$1);
+    if (total <= 0) return;
+    var start = -1.5708;
+    const gap = 0.10;
+    final live = parts.where((e) => e.$1 > 0).toList();
+    for (final e in live) {
+      var sweep = 6.2832 * e.$1 / total;
+      final g = live.length > 1 ? gap : 0.0;
+      if (sweep - g > 0.02) {
+        canvas.drawArc(r, start + g / 2, sweep - g, false, p..color = e.$2);
+      }
+      start += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter o) => o.parts != parts || o.track != track;
 }
