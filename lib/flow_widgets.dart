@@ -204,7 +204,7 @@ class _FlowBarState extends State<FlowBar>
 
 class _BarPainter extends CustomPainter {
   final double value;
-  final double t; // -1 = no light
+  final double t; // -1 = not running
   final Color color;
   const _BarPainter(
       {required this.value, required this.t, required this.color});
@@ -213,26 +213,57 @@ class _BarPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final r = Radius.circular(size.height);
     canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, r),
-        Paint()..color = color.withValues(alpha: 0.15));
-    final w = size.width * value;
+        Paint()..color = color.withValues(alpha: 0.16));
+    final w = (size.width * value).clamp(0.0, size.width);
     if (w <= 0) return;
-    final fill = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, w, size.height), r);
-    canvas.drawRRect(fill, Paint()..color = color);
-    if (t >= 0 && w > 24) {
+    final running = t >= 0;
+    final fw = w < size.height ? size.height : w; // never thinner than a dot
+    final rect = Rect.fromLTWH(0, 0, fw, size.height);
+    final fill = RRect.fromRectAndRadius(rect, r);
+    final light = Color.lerp(color, Colors.white, 0.35)!;
+    canvas.drawRRect(
+        fill,
+        Paint()
+          ..shader = LinearGradient(colors: [
+            running ? color : color.withValues(alpha: 0.6),
+            running ? light : color.withValues(alpha: 0.6),
+          ]).createShader(rect));
+    if (running && fw > 24) {
       canvas.save();
       canvas.clipRRect(fill);
-      final x = -40 + (w + 80) * t;
-      final rect = Rect.fromLTWH(x - 36, 0, 72, size.height);
+      // soft diagonal stripes slide along the filled part
+      final sp = Paint()..color = Colors.white.withValues(alpha: 0.16);
+      const step = 14.0;
+      final off = t * step * 2;
+      for (double x = -step * 2 + off; x < fw + step; x += step * 2) {
+        final p = Path()
+          ..moveTo(x, size.height)
+          ..lineTo(x + step, size.height)
+          ..lineTo(x + step + size.height, 0)
+          ..lineTo(x + size.height, 0)
+          ..close();
+        canvas.drawPath(p, sp);
+      }
+      // a light travelling along the bar
+      final x = -40 + (fw + 80) * t;
+      final sheen = Rect.fromLTWH(x - 36, 0, 72, size.height);
       canvas.drawRect(
-        rect,
+        sheen,
         Paint()
           ..shader = LinearGradient(colors: [
             Colors.white.withValues(alpha: 0),
-            Colors.white.withValues(alpha: 0.55),
+            Colors.white.withValues(alpha: 0.5),
             Colors.white.withValues(alpha: 0),
-          ]).createShader(rect),
+          ]).createShader(sheen),
       );
       canvas.restore();
+      // glowing tip
+      canvas.drawCircle(
+          Offset(fw - size.height / 2, size.height / 2),
+          size.height * 0.9,
+          Paint()
+            ..color = color.withValues(alpha: 0.35)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
     }
   }
 
