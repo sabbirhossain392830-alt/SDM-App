@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../download_manager.dart';
 import '../l10n.dart';
+import '../media_thumb.dart';
 import '../models.dart';
+import '../player/player_screen.dart' show cleanFileName;
 import '../theme.dart';
 
 class _Row {
@@ -171,6 +173,27 @@ class _StorageScreenState extends State<StorageScreen> {
                             ]),
                           ),
                         ),
+                      const SizedBox(height: 10),
+                      Wrap(spacing: 16, runSpacing: 4, children: [
+                        for (final l in [
+                          ('Video', vid, const Color(0xFFEF4444)),
+                          ('Audio', aud, const Color(0xFF8B5CF6)),
+                          ('Other', oth, const Color(0xFF64748B)),
+                        ])
+                          if (l.$2 > 0)
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: BoxDecoration(
+                                      color: l.$3, shape: BoxShape.circle)),
+                              const SizedBox(width: 6),
+                              Text('${tr(l.$1)}  ${formatBytes(l.$2)}',
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: cs.onSurfaceVariant)),
+                            ]),
+                      ]),
                     ]),
               ),
               SizedBox(
@@ -202,21 +225,76 @@ class _StorageScreenState extends State<StorageScreen> {
                         child: T('Nothing here',
                             style: TextStyle(color: cs.onSurfaceVariant)))
                     : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                         itemCount: shown.length,
                         itemBuilder: (_, i) {
                           final r = shown[i];
-                          final k = FileKind.of(r.item.fileName);
                           final on = _sel.contains(r.item.id);
-                          return CheckboxListTile(
-                            value: on,
-                            onChanged: (v) => setState(() =>
-                                v == true ? _sel.add(r.item.id) : _sel.remove(r.item.id)),
-                            controlAffinity: ListTileControlAffinity.trailing,
-                            secondary: Icon(k.icon, color: k.color),
-                            title: Text(r.item.fileName,
-                                maxLines: 2, overflow: TextOverflow.ellipsis),
-                            subtitle:
-                                Text('${formatBytes(r.size)} · ${_age(r.when)}'),
+                          final share = _rows.isEmpty
+                              ? 0.0
+                              : (r.size / _rows.first.size).clamp(0.0, 1.0);
+                          void toggle() => setState(
+                              () => on ? _sel.remove(r.item.id) : _sel.add(r.item.id));
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Material(
+                              color: on
+                                  ? cs.primaryContainer.withOpacity(0.35)
+                                  : cs.surfaceContainerHighest.withOpacity(0.35),
+                              borderRadius: BorderRadius.circular(16),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: toggle,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Row(children: [
+                                    MediaThumb(
+                                        path: r.item.savePath,
+                                        size: 60,
+                                        coverFile: r.item.thumb),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(cleanFileName(r.item.fileName),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                  height: 1.25)),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                              '${formatBytes(r.size)} · ${_age(r.when)}',
+                                              style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  color: cs.onSurfaceVariant)),
+                                          const SizedBox(height: 6),
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(3),
+                                            child: LinearProgressIndicator(
+                                                value: share,
+                                                minHeight: 3,
+                                                backgroundColor: cs.outline
+                                                    .withOpacity(0.15)),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                        on
+                                            ? Icons.check_circle_rounded
+                                            : Icons.radio_button_unchecked,
+                                        color: on
+                                            ? cs.primary
+                                            : cs.onSurfaceVariant),
+                                  ]),
+                                ),
+                              ),
+                            ),
                           );
                         },
                       ),
