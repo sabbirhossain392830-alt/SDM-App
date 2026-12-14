@@ -214,6 +214,10 @@ const List<String> _gamblingDomains = [
   'galabingo.com', 'partypoker.com', 'bodog.com', 'slotomania.com',
   'ggpoker.com', 'bitcasino.io', 'mbit.casino', 'fairspin.io',
   'bluechip.io', 'wildcasino.ag', 'ignitioncasino.eu',
+  // seen in the browser (facai / bbt88 families and their mirrors)
+  'facai777.me', 'facai777.com', 'facai777.net', 'facai777.vip',
+  'facai.me', 'facai88.com', 'bbt88.site', 'bbt88.com', 'bbt88.net',
+  'bbt88.vip', 'bbt88.live', 'bbt88.me',
 ];
 
 /// Words that give a betting site away even when it uses a new mirror domain.
@@ -229,6 +233,9 @@ const List<String> _gamblingWords = [
   'parimatch', '22bet', 'megapari', 'paripesa', 'babu88', 'jeetbuzz',
   'crickex', 'casino', 'sportsbet', 'bet365', '1win', 'pinup', 'pin-up',
   'betting', 'sportsbook', 'jackpot', 'baji999', 'lotus365',
+  'facai', 'bbt88', 'bet88', 'bdt88', 'bd777', 'tk777', 'taka777', 'bdwin',
+  'bajiwin', 'babu99', 'jili999', 'spin777', 'slot88', 'teenpatti',
+  'andarbahar', 'superace', 'fortunegems', 'crazytime',
 ];
 
 bool _isGamblingHost(String host) {
