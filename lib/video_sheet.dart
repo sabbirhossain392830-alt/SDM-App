@@ -20,6 +20,9 @@ class SheetChoice {
 
   /// true = the file is fetched in pieces (byte ranges).
   final bool ranged;
+
+  /// true = [url] is an HLS (.m3u8) playlist; the app joins its pieces.
+  final bool hls;
   const SheetChoice({
     required this.label,
     this.note = '',
@@ -31,6 +34,7 @@ class SheetChoice {
     this.headers,
     this.known = true,
     this.ranged = false,
+    this.hls = false,
   });
 }
 
@@ -159,7 +163,11 @@ class _VideoSheetState extends State<_VideoSheet> {
           suggestedName:
               '${cleanFileName(d.title, '${widget.source.toLowerCase()}_video')}.${c.ext}',
           dirPath: folder,
-          probe: c.known
+          probe: c.hls
+              ? const ProbeResult(
+                  -1, true, null, 'application/vnd.apple.mpegurl',
+                  hls: true)
+              : c.known
               ? ProbeResult(c.bytes > 0 ? c.bytes : -1,
                   c.ranged && c.bytes > 0, null, c.mime)
               : null,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'download_manager.dart' show kRangeParamKey;
+import 'hls.dart';
 import 'video_sheet.dart';
 
 /// True for a YouTube page link (youtube.com, youtu.be, ...).
@@ -368,6 +369,162 @@ Future<_Direct> _direct(String videoId) async {
   return _Direct(videos, audio, why);
 }
 
+// ---------------------------------------------------------------------------
+// HLS way: the "visionOS" player of YouTube gives a playlist of small pieces
+// (HLS) that needs no sign-in token. The app already knows how to join the
+// pieces into one file. Every choice is tested (playlist + first piece).
+
+const _safariUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+    'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+
+const _visionClient = _Cli(
+  'VISIONOS',
+  '101',
+  '1.02',
+  _safariUa,
+  {
+    'deviceMake': 'Apple',
+    'deviceModel': 'RealityDevice17,1',
+    'osName': 'visionOS',
+    'osVersion': '26.5.23O471',
+  },
+);
+
+Future<String?> _getText(String url, String ua) async {
+  final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
+    req.headers.set('User-Agent', ua);
+    final res = await req.close().timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return null;
+    return await res
+        .cast<List<int>>()
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .join()
+        .timeout(const Duration(seconds: 12));
+  } catch (_) {
+    return null;
+  } finally {
+    c.close(force: true);
+  }
+}
+
+/// Reads the media playlist of one choice and reads its first piece. Gives
+/// (is it fMP4, estimated size) or null if it cannot be used.
+Future<(bool, int)?> _checkMedia(Uri url, int bandwidth, List<String> why,
+    String label) async {
+  final text = await _getText(url.toString(), _safariUa);
+  if (text == null) {
+    why.add('$label playlist fail');
+    return null;
+  }
+  final m = parseMedia(text, url);
+  if (m.encrypted || m.live || m.segments.isEmpty) {
+    why.add('$label ${m.encrypted ? 'encrypted' : m.live ? 'live' : 'empty'}');
+    return null;
+  }
+  final r = await _readRange(m.segments.first.toString(), _safariUa, 0, 100000);
+  if (!(r.$1 == 200 || r.$1 == 206) || r.$2 < 1000) {
+    why.add('$label piece ${r.$1}');
+    return null;
+  }
+  final size = bandwidth > 0 && m.seconds > 0 ? (bandwidth * m.seconds / 8).round() : -1;
+  return (m.init != null, size);
+}
+
+Future<_Direct> _hls(String videoId) async {
+  final why = <String>[];
+  final videos = <SheetChoice>[];
+  SheetChoice? audio;
+  try {
+    var j = await _player(videoId, _visionClient, null, why);
+    if (j == null) return _Direct(videos, audio, why);
+    var st = '${j['playabilityStatus']?['status']}';
+    var hlsUrl = j['streamingData']?['hlsManifestUrl'];
+    if (hlsUrl is! String) {
+      final visitor = j['responseContext']?['visitorData'];
+      if (visitor is String && visitor.isNotEmpty) {
+        final j2 = await _player(videoId, _visionClient, visitor, why);
+        if (j2 != null) {
+          j = j2;
+          st = '${j['playabilityStatus']?['status']}';
+          hlsUrl = j['streamingData']?['hlsManifestUrl'];
+        }
+      }
+    }
+    why.add('VISIONOS $st hls ${hlsUrl is String ? 'yes' : 'no'}');
+    if (hlsUrl is! String) return _Direct(videos, audio, why);
+    final text = await _getText(hlsUrl, _safariUa);
+    if (text == null || !isMasterPlaylist(text)) {
+      why.add('hls master fail');
+      return _Direct(videos, audio, why);
+    }
+    final master = parseMaster(text, Uri.parse(hlsUrl));
+    why.add('hls variants ${master.variants.length} audios ${master.audios.length}');
+
+    // picture + sound in one: one per height, H.264 first
+    final byHeight = <int, HlsVariant>{};
+    for (final v in master.variants) {
+      if (v.separateAudio || v.height < 144) continue;
+      final c = v.codecs.toLowerCase();
+      if (c.isNotEmpty && !c.contains('mp4a')) continue;
+      final cur = byHeight[v.height];
+      final isAvc = c.isEmpty || c.contains('avc1');
+      final curAvc = cur == null || cur.codecs.isEmpty || cur.codecs.toLowerCase().contains('avc1');
+      if (cur == null || (isAvc && !curAvc)) byHeight[v.height] = v;
+    }
+    final heights = byHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+    final checks = await Future.wait([
+      for (final h in heights.take(5))
+        _checkMedia(byHeight[h]!.url, byHeight[h]!.bandwidth, why, '${h}p'),
+    ]);
+    for (var i = 0; i < checks.length; i++) {
+      final ck = checks[i];
+      if (ck == null) continue;
+      final h = heights[i];
+      final v = byHeight[h]!;
+      videos.add(SheetChoice(
+        label: '${h}p',
+        note: ck.$1 ? 'MP4' : 'TS',
+        url: v.url.toString(),
+        bytes: ck.$2,
+        ext: ck.$1 ? 'mp4' : 'ts',
+        mime: ck.$1 ? 'video/mp4' : 'video/mp2t',
+        headers: {'User-Agent': _safariUa},
+        hls: true,
+      ));
+    }
+
+    // sound only
+    final sound = <(Uri, int)>[
+      for (final a in master.audios) (a.url, a.bandwidth),
+      for (final v in master.variants)
+        if (v.height == 0 && v.codecs.toLowerCase().startsWith('mp4a'))
+          (v.url, v.bandwidth),
+    ];
+    if (sound.isNotEmpty) {
+      final ck = await _checkMedia(sound.first.$1, sound.first.$2, why, 'audio');
+      if (ck != null) {
+        audio = SheetChoice(
+          label: 'Audio',
+          note: ck.$1 ? 'M4A' : 'AAC',
+          url: sound.first.$1.toString(),
+          bytes: ck.$2,
+          ext: ck.$1 ? 'm4a' : 'aac',
+          mime: 'audio/mp4',
+          audio: true,
+          headers: {'User-Agent': _safariUa},
+          hls: true,
+        );
+      }
+    }
+    why.add('hls ok ${videos.length}v ${audio != null ? 1 : 0}a');
+  } catch (e) {
+    why.add('hls error ${e.toString().split('\n').first}');
+  }
+  return _Direct(videos, audio, why);
+}
+
 Future<SheetData> _load(String link) async {
   final yt = YoutubeExplode();
   try {
@@ -384,11 +541,13 @@ Future<SheetData> _load(String link) async {
     // title / channel and the stream list are asked at the same time
     final infoF = yt.videos.get(id).then<Video?>((v) => v).catchError((_) => null);
     final directF = _direct(id.value); // tested links, never throws
+    final hlsF = _hls(id.value); // piece-by-piece playlist, never throws
     var muxedAll = <MuxedStreamInfo>[];
     Object? pkgError;
     // the tested direct links come first; the package is only the backup
     final first = await directF;
-    if (first.videos.isEmpty) {
+    final viaHls = await hlsF;
+    if (first.videos.isEmpty && viaHls.videos.isEmpty && viaHls.audio == null) {
       try {
         muxedAll = await _muxed(yt, id);
       } catch (e) {
@@ -401,10 +560,12 @@ Future<SheetData> _load(String link) async {
     if (muxedAll.isEmpty) {
       // the package found nothing: use the tested direct links
       final d = await directF;
-      if (d.videos.isEmpty) {
+      final vids = d.videos.isNotEmpty ? d.videos : viaHls.videos;
+      final aud = d.audio ?? viaHls.audio;
+      if (vids.isEmpty && aud == null) {
         throw SheetError('YouTube gave no downloadable file for this video '
             'right now. YouTube changes its rules often; try again later.\n\n'
-            'Details: ${[...d.why, if (pkgError != null) 'package: ${pkgError.toString().split('\n').first}'].join(' | ')}');
+            'Details: ${[...d.why, ...viaHls.why, if (pkgError != null) 'package: ${pkgError.toString().split('\n').first}'].join(' | ')}');
       }
       return SheetData(
         title: video?.title ?? alt?.title ?? 'YouTube video',
@@ -414,8 +575,8 @@ Future<SheetData> _load(String link) async {
                 .join('  ·  ')
             : (alt?.author ?? ''),
         thumbnail: _previewThumb(link),
-        videos: d.videos,
-        audios: [if (d.audio != null) d.audio!],
+        videos: vids,
+        audios: [if (aud != null) aud],
       );
     }
 

@@ -6,7 +6,9 @@ class HlsVariant {
   final int height;
   final int bandwidth;
   final bool separateAudio;
-  const HlsVariant(this.url, this.height, this.bandwidth, this.separateAudio);
+  final String codecs; // e.g. avc1.64001F,mp4a.40.2 (may be empty)
+  const HlsVariant(this.url, this.height, this.bandwidth, this.separateAudio,
+      [this.codecs = '']);
 }
 
 class HlsAudio {
@@ -75,7 +77,7 @@ HlsMaster parseMaster(String text, Uri base) {
     final h = int.tryParse(res.contains('x') ? res.split('x').last : '') ?? 0;
     final bw = int.tryParse(a['AVERAGE-BANDWIDTH'] ?? a['BANDWIDTH'] ?? '') ?? 0;
     final sep = (a['AUDIO'] != null) && audioGroups.contains(a['AUDIO']);
-    variants.add(HlsVariant(base.resolve(lines[j]), h, bw, sep));
+    variants.add(HlsVariant(base.resolve(lines[j]), h, bw, sep, a['CODECS'] ?? ''));
   }
   variants.sort((a, b) {
     final c = b.height.compareTo(a.height);
