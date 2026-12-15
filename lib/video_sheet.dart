@@ -196,7 +196,8 @@ class _VideoSheetState extends State<_VideoSheet> {
     );
   }
 
-  Widget _header({String? title, String? sub, String? thumb}) {
+  Widget _header(
+      {String? title, String? sub, String? thumb, bool loading = true}) {
     final t = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -214,7 +215,7 @@ class _VideoSheetState extends State<_VideoSheet> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: t.titleSmall)
-                else ...[
+                else if (loading) ...[
                   _bar(double.infinity),
                   const SizedBox(height: 8),
                   _bar(90),
@@ -312,6 +313,7 @@ class _VideoSheetState extends State<_VideoSheet> {
                   title: d?.title,
                   sub: d == null ? widget.source : '${d.byline.isEmpty ? '' : '${d.byline}  ·  '}${widget.source}',
                   thumb: d?.thumbnail ?? widget.previewThumb,
+                  loading: waiting,
                 ),
                 if (waiting)
                   const Padding(
