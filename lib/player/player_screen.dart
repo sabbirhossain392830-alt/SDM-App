@@ -153,6 +153,26 @@ class _PlayerScreenState extends State<PlayerScreen>
   List<String> _subChoices = const [];
   List<EmbSub> _emb = const [];
   double _subSize = 17;
+  int _subColor = 0; // 0 white, 1 yellow, 2 cyan, 3 green
+  int _subBg = 1; // 0 none (outline), 1 soft box, 2 solid box
+  double _subLift = 0; // extra distance from the bottom edge
+
+  static const _subColors = [
+    Colors.white,
+    Color(0xFFFFEB3B),
+    Color(0xFF4DD0E1),
+    Color(0xFF8BE28B),
+  ];
+
+  void _saveSubStyle() {
+    final p = _prefs;
+    if (p == null) return;
+    p.setDouble('sub_size', _subSize);
+    p.setInt('sub_color', _subColor);
+    p.setInt('sub_bg', _subBg);
+    p.setDouble('sub_lift', _subLift);
+  }
+
   List<dynamic> _tracks = const []; // audio tracks of the file
   Timer? _sleepT;
   DateTime? _sleepAt;
@@ -309,6 +329,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _init() async {
     _prefs = await SharedPreferences.getInstance();
     _bgPlay = _prefs?.getBool('bg_play') ?? false;
+    _subSize = _prefs?.getDouble('sub_size') ?? 17;
+    _subColor = (_prefs?.getInt('sub_color') ?? 0).clamp(0, 3);
+    _subBg = (_prefs?.getInt('sub_bg') ?? 1).clamp(0, 2);
+    _subLift = (_prefs?.getDouble('sub_lift') ?? 0).clamp(0.0, 200.0);
     // opened again while it plays in the background: carry on from there
     final bgr = await BgAudio.instance.take();
     if (bgr != null && bgr.path == widget.path) {
@@ -1010,7 +1034,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     return Positioned(
       left: 24,
       right: 24,
-      bottom: _ui ? 96 : 28,
+      bottom: (_ui ? 96 : 28) + _subLift,
       child: ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: c,
         builder: (_, v, __) {
@@ -1020,13 +1044,29 @@ class _PlayerScreenState extends State<PlayerScreen>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.55),
+                color: _subBg == 0
+                    ? Colors.transparent
+                    : Colors.black.withValues(alpha: _subBg == 1 ? 0.55 : 0.92),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(t,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      color: Colors.white, fontSize: _subSize, height: 1.3)),
+                      color: _subColors[_subColor],
+                      fontSize: _subSize,
+                      height: 1.3,
+                      fontWeight:
+                          _subBg == 0 ? FontWeight.w600 : FontWeight.w500,
+                      // no box: a dark edge keeps the text readable
+                      shadows: _subBg == 0
+                          ? const [
+                              Shadow(color: Colors.black, blurRadius: 3),
+                              Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 6,
+                                  offset: Offset(1, 1)),
+                            ]
+                          : null)),
             ),
           );
         },
@@ -1650,8 +1690,31 @@ class _PlayerScreenState extends State<PlayerScreen>
         ),
       ] else ...[
         head(tr('Subtitle')),
-        radio(tr('Disable'), !_subsOn || _cues.isEmpty,
-            () => setState(() => _subsOn = false)),
+        // one switch for the whole thing
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Material(
+            color: Colors.white10,
+            borderRadius: BorderRadius.circular(14),
+            child: SwitchListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              title: Text(tr('Show subtitles'),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600)),
+              value: _subsOn && _cues.isNotEmpty,
+              onChanged: (v) => setState(() {
+                _subsOn = v;
+                if (v && _cues.isEmpty && _emb.isNotEmpty) {
+                  _cues = _emb.first.cues;
+                  _subFile = 'emb:0';
+                }
+              }),
+            ),
+          ),
+        ),
         for (final f in _subChoices)
           radio(_name(f), _subsOn && _cues.isNotEmpty && _subFile == f,
               () async {
@@ -1688,9 +1751,82 @@ class _PlayerScreenState extends State<PlayerScreen>
             '${(_subOffsetMs / 1000).toStringAsFixed(2)}s',
             () => setState(() => _subOffsetMs -= 250),
             () => setState(() => _subOffsetMs += 250)),
-        stepper(tr('Size'), '${_subSize.round()}',
-            () => setState(() => _subSize = (_subSize - 2).clamp(11, 40)),
-            () => setState(() => _subSize = (_subSize + 2).clamp(11, 40))),
+        stepper(tr('Size'), '${_subSize.round()}', () {
+          setState(() => _subSize = (_subSize - 2).clamp(11, 40));
+          _saveSubStyle();
+        }, () {
+          setState(() => _subSize = (_subSize + 2).clamp(11, 40));
+          _saveSubStyle();
+        }),
+        stepper(tr('Position'), '${(_subLift / 10).round()}', () {
+          setState(() => _subLift = (_subLift - 20).clamp(0.0, 200.0));
+          _saveSubStyle();
+        }, () {
+          setState(() => _subLift = (_subLift + 20).clamp(0.0, 200.0));
+          _saveSubStyle();
+        }),
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 4),
+          child: Text(tr('Text colour'),
+              style: const TextStyle(color: Colors.white, fontSize: 17)),
+        ),
+        Row(children: [
+          for (var i = 0; i < _subColors.length; i++)
+            GestureDetector(
+              onTap: () {
+                setState(() => _subColor = i);
+                _saveSubStyle();
+              },
+              child: Container(
+                width: 44,
+                height: 44,
+                margin: const EdgeInsets.only(right: 12, top: 4, bottom: 4),
+                decoration: BoxDecoration(
+                  color: _subColors[i],
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: _subColor == i
+                          ? const Color(0xFF60A5FA)
+                          : Colors.white24,
+                      width: _subColor == i ? 3 : 1),
+                ),
+              ),
+            ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 6),
+          child: Text(tr('Background'),
+              style: const TextStyle(color: Colors.white, fontSize: 17)),
+        ),
+        Wrap(spacing: 8, children: [
+          for (final e in [(0, 'None'), (1, 'Soft'), (2, 'Solid')])
+            ChoiceChip(
+              label: Text(tr(e.$2)),
+              selected: _subBg == e.$1,
+              onSelected: (_) {
+                setState(() => _subBg = e.$1);
+                _saveSubStyle();
+              },
+            ),
+        ]),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () {
+              setState(() {
+                _subSize = 17;
+                _subColor = 0;
+                _subBg = 1;
+                _subLift = 0;
+                _subOffsetMs = 0;
+              });
+              _saveSubStyle();
+            },
+            icon: const Icon(Icons.restart_alt_rounded),
+            label: Text(tr('Reset')),
+          ),
+        ),
       ],
     ];
     return Stack(children: [

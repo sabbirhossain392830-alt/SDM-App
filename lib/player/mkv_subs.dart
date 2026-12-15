@@ -143,7 +143,9 @@ class _Mkv {
       final name = t.name.trim();
       final lang = t.lang.trim();
       final label = name.isNotEmpty
-          ? (lang.isNotEmpty ? '$name [$lang]' : name)
+          ? (lang.isNotEmpty && !name.contains('[') && !name.contains(lang)
+              ? '$name [$lang]'
+              : name)
           : (lang.isNotEmpty ? lang : 'Subtitle ${t.number}');
       out.add({'label': label, 'cues': cues});
     }
