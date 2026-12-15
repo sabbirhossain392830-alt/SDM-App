@@ -21,6 +21,9 @@ class DownloadItem {
   /// Picture of a video / song from its site (path of a saved image file).
   String? thumb;
 
+  /// Sound playlist (HLS) to join with this picture-only download.
+  String? muxAudio;
+
   // runtime only (not persisted)
   double speed = 0; // bytes/sec
 
@@ -39,6 +42,7 @@ class DownloadItem {
     this.error,
     this.validator,
     this.thumb,
+    this.muxAudio,
   });
 
   String get savePath => '$dirPath/$fileName';
@@ -61,6 +65,7 @@ class DownloadItem {
         'error': error,
         'validator': validator,
         'thumb': thumb,
+        'muxAudio': muxAudio,
       };
 
   factory DownloadItem.fromJson(Map<String, dynamic> j) {
@@ -88,6 +93,7 @@ class DownloadItem {
       error: j['error'] as String?,
       validator: j['validator'] as String?,
       thumb: j['thumb'] as String?,
+      muxAudio: j['muxAudio'] as String?,
     );
   }
 }

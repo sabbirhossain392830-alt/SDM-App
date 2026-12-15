@@ -604,7 +604,8 @@ class DownloadManager extends ChangeNotifier {
       String? suggestedName,
       String? dirPath,
       ProbeResult? probe,
-      String? thumbUrl}) async {
+      String? thumbUrl,
+      String? muxAudioUrl}) async {
     final url = rawUrl.trim();
     final uri = Uri.tryParse(url);
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
@@ -655,6 +656,7 @@ class DownloadManager extends ChangeNotifier {
       hls: info.hls,
       headers: hdrs,
       validator: info.validator,
+      muxAudio: muxAudioUrl,
     );
     items.insert(0, item);
     await _save();
@@ -1068,6 +1070,7 @@ class DownloadManager extends ChangeNotifier {
 
       if (item.hls) {
         await _hlsDownload(item, run);
+        if (item.muxAudio != null) await _joinAudio(item, run);
       } else if (item.rangeSupported && item.total > 0) {
         await _multiSegment(item, run);
       } else {
@@ -1419,6 +1422,42 @@ class DownloadManager extends ChangeNotifier {
     final out = File(out0);
     if (await out.exists()) await out.delete();
     await part.rename(out0);
+  }
+
+  /// Picture-only file is saved: fetch the sound and join both into one mp4.
+  Future<void> _joinAudio(DownloadItem item, _Run run) async {
+    final video = item.savePath;
+    final tmp = DownloadItem(
+      id: '${item.id}a',
+      url: item.muxAudio!,
+      fileName: '.${item.fileName}.sound',
+      dirPath: item.dirPath,
+      hls: true,
+      headers: item.headers,
+    );
+    final audioPath = tmp.savePath;
+    final outPath = '${item.dirPath}/.${item.fileName}.joined';
+    try {
+      await _hlsDownload(tmp, run);
+      if (run.token.isCancelled) return;
+      final ok = await MediaMeta.mux(video, audioPath, outPath);
+      final out = File(outPath);
+      if (!ok || !await out.exists() || await out.length() < 1000) {
+        throw 'Could not join picture and sound';
+      }
+      await File(video).delete();
+      await out.rename(video);
+      final len = await File(video).length();
+      item.total = len;
+      item.downloaded = len;
+    } finally {
+      for (final p in [audioPath, outPath, _partPath(tmp, 0)]) {
+        try {
+          final f = File(p);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _singleStream(DownloadItem item, _Run run) async {

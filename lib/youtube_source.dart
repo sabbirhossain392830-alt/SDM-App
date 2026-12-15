@@ -463,11 +463,23 @@ Future<_Direct> _hls(String videoId) async {
     why.add('hls variants ${master.variants.length} audios ${master.audios.length}');
 
     // picture + sound in one: one per height, H.264 first
+    // sound-only renditions (also used to join with picture-only streams)
+    final sound = <(Uri, int)>[
+      for (final a in master.audios) (a.url, a.bandwidth),
+      for (final v in master.variants)
+        if (v.height == 0 && v.codecs.toLowerCase().startsWith('mp4a'))
+          (v.url, v.bandwidth),
+    ];
     final byHeight = <int, HlsVariant>{};
     for (final v in master.variants) {
-      if (v.separateAudio || v.height < 144) continue;
+      if (v.height < 144) continue;
       final c = v.codecs.toLowerCase();
-      if (c.isNotEmpty && !c.contains('mp4a')) continue;
+      if (v.separateAudio) {
+        // picture only: joined with the sound later, needs H.264
+        if (sound.isEmpty || !c.contains('avc1')) continue;
+      } else if (c.isNotEmpty && !c.contains('mp4a')) {
+        continue;
+      }
       final cur = byHeight[v.height];
       final isAvc = c.isEmpty || c.contains('avc1');
       final curAvc = cur == null || cur.codecs.isEmpty || cur.codecs.toLowerCase().contains('avc1');
@@ -483,25 +495,23 @@ Future<_Direct> _hls(String videoId) async {
       if (ck == null) continue;
       final h = heights[i];
       final v = byHeight[h]!;
+      final join = v.separateAudio;
       videos.add(SheetChoice(
         label: '${h}p',
-        note: ck.$1 ? 'MP4' : 'TS',
+        note: join || ck.$1 ? 'MP4' : 'TS',
         url: v.url.toString(),
-        bytes: ck.$2,
-        ext: ck.$1 ? 'mp4' : 'ts',
-        mime: ck.$1 ? 'video/mp4' : 'video/mp2t',
+        bytes: ck.$2 > 0 && join && sound.first.$2 > 0
+            ? ck.$2 + (sound.first.$2 * ck.$2 / (v.bandwidth > 0 ? v.bandwidth : 1)).round()
+            : ck.$2,
+        ext: join || ck.$1 ? 'mp4' : 'ts',
+        mime: join || ck.$1 ? 'video/mp4' : 'video/mp2t',
         headers: {'User-Agent': _safariUa},
         hls: true,
+        audioUrl: join ? sound.first.$1.toString() : null,
       ));
     }
 
     // sound only
-    final sound = <(Uri, int)>[
-      for (final a in master.audios) (a.url, a.bandwidth),
-      for (final v in master.variants)
-        if (v.height == 0 && v.codecs.toLowerCase().startsWith('mp4a'))
-          (v.url, v.bandwidth),
-    ];
     if (sound.isNotEmpty) {
       final ck = await _checkMedia(sound.first.$1, sound.first.$2, why, 'audio');
       if (ck != null) {

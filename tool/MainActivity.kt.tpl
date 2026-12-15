@@ -555,6 +555,65 @@ class MainActivity : FlutterActivity() {
                 } catch (e: Exception) {
                 }
                 result.success(true)
+            } else if (call.method == "mux") {
+                val v = call.argument<String>("video")
+                val a = call.argument<String>("audio")
+                val o = call.argument<String>("out")
+                Thread {
+                    var ok = false
+                    var vx: android.media.MediaExtractor? = null
+                    var ax: android.media.MediaExtractor? = null
+                    var mx: android.media.MediaMuxer? = null
+                    try {
+                        vx = android.media.MediaExtractor()
+                        vx.setDataSource(v!!)
+                        ax = android.media.MediaExtractor()
+                        ax.setDataSource(a!!)
+                        var vi = -1
+                        for (i in 0 until vx.trackCount) {
+                            if (vx.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true) { vi = i; break }
+                        }
+                        var ai = -1
+                        for (i in 0 until ax.trackCount) {
+                            if (ax.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true) { ai = i; break }
+                        }
+                        if (vi >= 0 && ai >= 0) {
+                            java.io.File(o!!).delete()
+                            mx = android.media.MediaMuxer(o, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                            val vt = mx.addTrack(vx.getTrackFormat(vi))
+                            val at = mx.addTrack(ax.getTrackFormat(ai))
+                            vx.selectTrack(vi)
+                            ax.selectTrack(ai)
+                            mx.start()
+                            val buf = java.nio.ByteBuffer.allocate(8 * 1024 * 1024)
+                            val info = android.media.MediaCodec.BufferInfo()
+                            for (pair in listOf(Pair(vx, vt), Pair(ax, at))) {
+                                val ex = pair.first
+                                while (true) {
+                                    buf.clear()
+                                    val n = ex.readSampleData(buf, 0)
+                                    if (n < 0) break
+                                    info.offset = 0
+                                    info.size = n
+                                    info.presentationTimeUs = ex.sampleTime
+                                    info.flags = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
+                                        android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                                    mx.writeSampleData(pair.second, buf, info)
+                                    ex.advance()
+                                }
+                            }
+                            mx.stop()
+                            ok = true
+                        }
+                    } catch (e: Exception) {
+                        ok = false
+                    } finally {
+                        try { mx?.release() } catch (e: Exception) {}
+                        try { vx?.release() } catch (e: Exception) {}
+                        try { ax?.release() } catch (e: Exception) {}
+                    }
+                    Handler(Looper.getMainLooper()).post { result.success(ok) }
+                }.start()
             } else if (call.method != "info") {
                 result.notImplemented()
             } else {

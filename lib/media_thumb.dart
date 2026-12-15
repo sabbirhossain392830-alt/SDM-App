@@ -32,6 +32,18 @@ class MediaMeta {
     } catch (_) {}
   }
 
+  /// Joins a picture-only and a sound-only file into one mp4 (Android's own
+  /// muxer). Gives false when the formats do not fit.
+  static Future<bool> mux(String video, String audio, String out) async {
+    try {
+      final r = await _chan.invokeMethod<bool>(
+          'mux', {'video': video, 'audio': audio, 'out': out});
+      return r == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<MediaInfo?> of(String path, {required bool audio}) =>
       _mem.putIfAbsent(path, () {
         final c = Completer<MediaInfo?>();

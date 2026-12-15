@@ -23,6 +23,9 @@ class SheetChoice {
 
   /// true = [url] is an HLS (.m3u8) playlist; the app joins its pieces.
   final bool hls;
+
+  /// HLS sound playlist to join with this picture-only [url] (made one mp4).
+  final String? audioUrl;
   const SheetChoice({
     required this.label,
     this.note = '',
@@ -35,6 +38,7 @@ class SheetChoice {
     this.known = true,
     this.ranged = false,
     this.hls = false,
+    this.audioUrl,
   });
 }
 
@@ -175,6 +179,7 @@ class _VideoSheetState extends State<_VideoSheet> {
                   c.ranged && c.bytes > 0, null, c.mime)
               : null,
           thumbUrl: d.thumbnail,
+          muxAudioUrl: c.audioUrl,
         );
     try {
       try {
