@@ -587,20 +587,32 @@ class MainActivity : FlutterActivity() {
                             mx.start()
                             val buf = java.nio.ByteBuffer.allocate(8 * 1024 * 1024)
                             val info = android.media.MediaCodec.BufferInfo()
-                            for (pair in listOf(Pair(vx, vt), Pair(ax, at))) {
-                                val ex = pair.first
-                                while (true) {
-                                    buf.clear()
-                                    val n = ex.readSampleData(buf, 0)
-                                    if (n < 0) break
-                                    info.offset = 0
-                                    info.size = n
-                                    info.presentationTimeUs = ex.sampleTime
-                                    info.flags = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
-                                        android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                                    mx.writeSampleData(pair.second, buf, info)
+                            // write picture and sound mixed in time order, so
+                            // players find the sound next to the matching picture
+                            val vs0 = vx.sampleTime
+                            val as0 = ax.sampleTime
+                            val base = Math.min(if (vs0 < 0) Long.MAX_VALUE else vs0,
+                                if (as0 < 0) Long.MAX_VALUE else as0)
+                            while (true) {
+                                val vtm = vx.sampleTime
+                                val atm = ax.sampleTime
+                                if (vtm < 0 && atm < 0) break
+                                val useV = atm < 0 || (vtm >= 0 && vtm <= atm)
+                                val ex = if (useV) vx else ax
+                                val tr = if (useV) vt else at
+                                buf.clear()
+                                val n = ex.readSampleData(buf, 0)
+                                if (n < 0) {
                                     ex.advance()
+                                    continue
                                 }
+                                info.offset = 0
+                                info.size = n
+                                info.presentationTimeUs = Math.max(0L, ex.sampleTime - base)
+                                info.flags = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
+                                    android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                                mx.writeSampleData(tr, buf, info)
+                                ex.advance()
                             }
                             mx.stop()
                             ok = true
