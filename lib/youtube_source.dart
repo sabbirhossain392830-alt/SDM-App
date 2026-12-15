@@ -460,16 +460,25 @@ Future<_Direct> _hls(String videoId) async {
       return _Direct(videos, audio, why);
     }
     final master = parseMaster(text, Uri.parse(hlsUrl));
-    why.add('hls variants ${master.variants.length} audios ${master.audios.length}');
+    why.add('hls variants ${master.variants.length} audios ${master.audios.length} (default ${master.audios.where((a) => a.isDefault).length})');
 
     // picture + sound in one: one per height, H.264 first
     // sound-only renditions (also used to join with picture-only streams)
     final sound = <(Uri, int)>[
-      for (final a in master.audios) (a.url, a.bandwidth),
+      for (final a in master.audios.where((a) => a.isDefault)) (a.url, a.bandwidth),
+      for (final a in master.audios.where((a) => !a.isDefault)) (a.url, a.bandwidth),
       for (final v in master.variants)
         if (v.height == 0 && v.codecs.toLowerCase().startsWith('mp4a'))
           (v.url, v.bandwidth),
     ];
+    // the sound that belongs to a picture-only stream: from its own group,
+    // the original language (DEFAULT=YES) first, never a dubbed one by chance
+    Uri soundFor(HlsVariant v) {
+      final own = master.audios.where((a) => a.group == v.audioGroup).toList();
+      final pool = own.isNotEmpty ? own : master.audios;
+      if (pool.isEmpty) return sound.first.$1;
+      return (pool.where((a) => a.isDefault).firstOrNull ?? pool.first).url;
+    }
     final byHeight = <int, HlsVariant>{};
     for (final v in master.variants) {
       if (v.height < 144) continue;
@@ -507,7 +516,7 @@ Future<_Direct> _hls(String videoId) async {
         mime: join || ck.$1 ? 'video/mp4' : 'video/mp2t',
         headers: {'User-Agent': _safariUa},
         hls: true,
-        audioUrl: join ? sound.first.$1.toString() : null,
+        audioUrl: join ? soundFor(v).toString() : null,
       ));
     }
 

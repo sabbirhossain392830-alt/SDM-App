@@ -6,16 +6,20 @@ class HlsVariant {
   final int height;
   final int bandwidth;
   final bool separateAudio;
+  final String audioGroup; // AUDIO="group" it plays with
   final String codecs; // e.g. avc1.64001F,mp4a.40.2 (may be empty)
   const HlsVariant(this.url, this.height, this.bandwidth, this.separateAudio,
-      [this.codecs = '']);
+      [this.codecs = '', this.audioGroup = '']);
 }
 
 class HlsAudio {
   final Uri url;
   final String name;
   final int bandwidth;
-  const HlsAudio(this.url, this.name, this.bandwidth);
+  final String group; // GROUP-ID
+  final bool isDefault; // DEFAULT=YES: the original language
+  const HlsAudio(this.url, this.name, this.bandwidth,
+      {this.group = '', this.isDefault = false});
 }
 
 class HlsMaster {
@@ -61,7 +65,9 @@ HlsMaster parseMaster(String text, Uri base) {
       if (a['TYPE'] == 'AUDIO' && (a['URI'] ?? '').isNotEmpty) {
         audioGroups.add(a['GROUP-ID'] ?? '');
         audios.add(HlsAudio(base.resolve(a['URI']!),
-            a['NAME'] ?? a['LANGUAGE'] ?? 'Audio', 0));
+            a['NAME'] ?? a['LANGUAGE'] ?? 'Audio', 0,
+            group: a['GROUP-ID'] ?? '',
+            isDefault: (a['DEFAULT'] ?? '').toUpperCase() == 'YES'));
       }
     }
   }
@@ -77,7 +83,8 @@ HlsMaster parseMaster(String text, Uri base) {
     final h = int.tryParse(res.contains('x') ? res.split('x').last : '') ?? 0;
     final bw = int.tryParse(a['AVERAGE-BANDWIDTH'] ?? a['BANDWIDTH'] ?? '') ?? 0;
     final sep = (a['AUDIO'] != null) && audioGroups.contains(a['AUDIO']);
-    variants.add(HlsVariant(base.resolve(lines[j]), h, bw, sep, a['CODECS'] ?? ''));
+    variants.add(HlsVariant(base.resolve(lines[j]), h, bw, sep, a['CODECS'] ?? '',
+        a['AUDIO'] ?? ''));
   }
   variants.sort((a, b) {
     final c = b.height.compareTo(a.height);
