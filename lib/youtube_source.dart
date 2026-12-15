@@ -225,9 +225,31 @@ int _sizeOf(Map<String, dynamic> f, String url) {
   return int.tryParse(Uri.parse(url).queryParameters['clen'] ?? '') ?? 0;
 }
 
-/// Tests the start, the middle and the end of a file. Gives null if it fails,
-/// else whether the pieces must be asked for inside the link.
-Future<bool?> _testFile(String url, String ua, int size) async {
+/// One plain request from the start (no Range), read for [need] bytes and
+/// then stopped. Some links work only when read from the start in one go.
+Future<bool> _readPlain(String url, String ua, int need) async {
+  final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 10));
+    req.headers.set('User-Agent', ua);
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) return false;
+    var n = 0;
+    await for (final part in res.timeout(const Duration(seconds: 25))) {
+      n += part.length;
+      if (n >= need) return true;
+    }
+    return n >= need;
+  } catch (_) {
+    return false;
+  } finally {
+    c.close(force: true);
+  }
+}
+
+/// 0 = pieces by Range header, 1 = pieces by range in the link,
+/// 2 = one plain request from the start; null = nothing works.
+Future<int?> _testFile(String url, String ua, int size) async {
   const probe = 200000;
   if (size < probe * 2) return null;
   bool good(List<(int, int)> r) => r.every(
@@ -237,8 +259,12 @@ Future<bool?> _testFile(String url, String ua, int size) async {
         _readRange(url, ua, size ~/ 2, probe, byParam: prm),
         _readRange(url, ua, size - probe, probe, byParam: prm),
       ]);
-  if (good(await run(false))) return false;
-  if (good(await run(true))) return true;
+  if (good(await run(false))) return 0;
+  if (good(await run(true))) return 1;
+  // YouTube may refuse pieces from the middle but give the file when it is
+  // read in one go from the start: read more than a minute's worth
+  final need = size * 9 ~/ 10 < 3500000 ? size * 9 ~/ 10 : 3500000;
+  if (await _readPlain(url, ua, need)) return 2;
   return null;
 }
 
@@ -279,7 +305,7 @@ Future<_Direct> _tryClient(String videoId, _Cli cli) async {
       final url = f['url'] as String;
       final size = _sizeOf(f, url);
       final prm = await _testFile(url, cli.ua, size);
-      why.add('${h}p test ${prm == null ? 'fail' : 'ok'}');
+      why.add('${h}p test ${prm == null ? 'fail' : 'ok$prm'}');
       if (prm == null) continue;
       videos.add(SheetChoice(
         label: h > 0 ? '${h}p' : 'Video',
@@ -288,8 +314,8 @@ Future<_Direct> _tryClient(String videoId, _Cli cli) async {
         bytes: size,
         ext: 'mp4',
         mime: 'video/mp4',
-        headers: {'User-Agent': cli.ua, if (prm) kRangeParamKey: '1'},
-        ranged: true,
+        headers: {'User-Agent': cli.ua, if (prm == 1) kRangeParamKey: '1'},
+        ranged: prm != 2,
       ));
     }
 
@@ -307,7 +333,7 @@ Future<_Direct> _tryClient(String videoId, _Cli cli) async {
       final url = best['url'] as String;
       final size = _sizeOf(best, url);
       final prm = await _testFile(url, cli.ua, size);
-      why.add('audio test ${prm == null ? 'fail' : 'ok'}');
+      why.add('audio test ${prm == null ? 'fail' : 'ok$prm'}');
       if (prm != null) {
         audio = SheetChoice(
           label: 'Audio',
@@ -317,8 +343,8 @@ Future<_Direct> _tryClient(String videoId, _Cli cli) async {
           ext: 'm4a',
           mime: 'audio/mp4',
           audio: true,
-          headers: {'User-Agent': cli.ua, if (prm) kRangeParamKey: '1'},
-          ranged: true,
+          headers: {'User-Agent': cli.ua, if (prm == 1) kRangeParamKey: '1'},
+          ranged: prm != 2,
         );
       }
     }
@@ -360,10 +386,14 @@ Future<SheetData> _load(String link) async {
     final directF = _direct(id.value); // tested links, never throws
     var muxedAll = <MuxedStreamInfo>[];
     Object? pkgError;
-    try {
-      muxedAll = await _muxed(yt, id);
-    } catch (e) {
-      pkgError = e;
+    // the tested direct links come first; the package is only the backup
+    final first = await directF;
+    if (first.videos.isEmpty) {
+      try {
+        muxedAll = await _muxed(yt, id);
+      } catch (e) {
+        pkgError = e;
+      }
     }
     final video = await infoF;
     final alt = video == null ? await _oembed(link) : null;
@@ -378,7 +408,11 @@ Future<SheetData> _load(String link) async {
       }
       return SheetData(
         title: video?.title ?? alt?.title ?? 'YouTube video',
-        byline: video != null ? video.author : (alt?.author ?? ''),
+        byline: video != null
+            ? [video.author, _fmtDuration(video.duration), if (inList) 'only this video']
+                .where((e) => e.isNotEmpty)
+                .join('  ·  ')
+            : (alt?.author ?? ''),
         thumbnail: _previewThumb(link),
         videos: d.videos,
         audios: [if (d.audio != null) d.audio!],
