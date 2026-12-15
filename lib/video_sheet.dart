@@ -79,8 +79,10 @@ Future<void> showVideoSheet(
   required Future<SheetData> Function() load,
   String? previewThumb,
 }) {
+  // a tap outside does not close it by mistake; the X button or a swipe do
   return showSdmSheet<void>(
     context,
+    isDismissible: false,
     builder: (_) =>
         _VideoSheet(source: source, load: load, previewThumb: previewThumb),
   );
@@ -113,6 +115,7 @@ class _VideoSheetState extends State<_VideoSheet> {
         _selected = d.videos.isNotEmpty
             ? d.videos.first
             : (d.audios.isNotEmpty ? d.audios.first : null);
+        _note = d.note;
       });
     }
     d.upgrade?.then((u) {
@@ -310,12 +313,23 @@ class _VideoSheetState extends State<_VideoSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                  child: Text('Download video as',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 8, 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text('Download video as',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
                 ),
                 _header(
                   title: d?.title,

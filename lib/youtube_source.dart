@@ -577,6 +577,9 @@ Future<SheetData> _load(String link) async {
         thumbnail: _previewThumb(link),
         videos: vids,
         audios: [if (aud != null) aud],
+        note: vids.isEmpty
+            ? 'Video check: ${[...d.why, ...viaHls.why].join(' | ')}'
+            : '',
       );
     }
 
