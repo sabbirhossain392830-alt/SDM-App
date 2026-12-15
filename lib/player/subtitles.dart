@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
+
+import 'mkv_subs.dart';
 
 /// One line of subtitles.
 class SubCue {
@@ -24,7 +27,32 @@ String _cleanCue(String t) => t
     .replaceAll(r'\n', '\n')
     .trim();
 
+List<EmbSub> _toEmb(List<dynamic> r) {
+  final out = <EmbSub>[];
+  for (final e in r) {
+    final m = e as Map;
+    final cues = <SubCue>[];
+    for (final c in (m['cues'] as List)) {
+      final l = c as List;
+      final txt = _cleanCue(l[2].toString());
+      if (txt.isEmpty) continue;
+      cues.add(SubCue((l[0] as num).toInt(), (l[1] as num).toInt(), txt));
+    }
+    cues.sort((a, b) => a.startMs.compareTo(b.startMs));
+    if (cues.isNotEmpty) out.add(EmbSub(m['label'].toString(), cues));
+  }
+  return out;
+}
+
 Future<List<EmbSub>> readEmbeddedSubs(String path) async {
+  // Matroska: read the file here (Android's reader skips its subtitles)
+  final ext = path.contains('.') ? path.split('.').last.toLowerCase() : '';
+  if (ext == 'mkv' || ext == 'webm' || ext == 'mka') {
+    try {
+      final r = _toEmb(await compute(parseMkvSubs, path));
+      if (r.isNotEmpty) return r;
+    } catch (_) {}
+  }
   try {
     final r = await const MethodChannel('drom/archive')
         .invokeMethod<List<dynamic>>('subtracks', {'path': path});
