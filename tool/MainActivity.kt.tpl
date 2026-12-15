@@ -157,6 +157,14 @@ class MainActivity : FlutterActivity() {
     }
 
     // ---- yt-dlp (video sites): started once, the first time it is needed
+    private fun ytWhy(e: Throwable): String {
+        var root: Throwable = e
+        while (root.cause != null && root.cause !== root) root = root.cause!!
+        val top = root.stackTrace.firstOrNull()
+        return (e.message ?: e.toString()) + " <- " + root.toString() +
+            (if (top != null) " @" + top.className.substringAfterLast('.') + "." + top.methodName else "")
+    }
+
     private var ytReady = false
 
     private fun ytInit(ctx: Context) {
@@ -578,7 +586,7 @@ class MainActivity : FlutterActivity() {
                             val out = r.out
                             main.post { result.success(out) }
                         } catch (e: Throwable) {
-                            main.post { result.error("ytdlp", e.message ?: e.toString(), null) }
+                            main.post { result.error("ytdlp", ytWhy(e), null) }
                         }
                     }.start()
                 }
@@ -604,7 +612,7 @@ class MainActivity : FlutterActivity() {
                             }
                             main.post { result.success(true) }
                         } catch (e: Throwable) {
-                            main.post { result.error("ytdlp", e.message ?: e.toString(), null) }
+                            main.post { result.error("ytdlp", ytWhy(e), null) }
                         }
                     }.start()
                 }
