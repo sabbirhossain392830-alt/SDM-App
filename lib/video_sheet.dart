@@ -179,7 +179,9 @@ class _VideoSheetState extends State<_VideoSheet> {
                   c.ranged && c.bytes > 0, null, c.mime)
               : null,
           thumbUrl: d.thumbnail,
-          muxAudioUrl: c.audioUrl,
+          muxAudioUrl: c.audioUrl == null
+              ? null
+              : '${c.hls ? 'hls:' : 'raw:'}${c.audioUrl}',
         );
     try {
       try {

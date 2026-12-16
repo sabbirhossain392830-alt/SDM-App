@@ -34,6 +34,7 @@ const _mobileUa = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) '
 
 Future<String> _getPage(String url, String ua) async {
   final c = io.HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  var hit = -1; // text length when both the file links and the quality list were seen
   try {
     final req = await c.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 12));
     req.headers.set('User-Agent', ua);
@@ -42,11 +43,30 @@ Future<String> _getPage(String url, String ua) async {
     req.headers.set('Accept-Language', 'en-US,en;q=0.9');
     req.headers.set('Sec-Fetch-Mode', 'navigate');
     final res = await req.close().timeout(const Duration(seconds: 15));
-    return await res
+    // read the page piece by piece and stop as soon as everything needed was
+    // seen: the rest of a Facebook page is a megabyte of nothing useful
+    final sb = StringBuffer();
+    var len = 0;
+    var sawSd = false, sawDash = false;
+    await for (final chunk in res
         .cast<List<int>>()
         .transform(const Utf8Decoder(allowMalformed: true))
-        .join()
-        .timeout(const Duration(seconds: 25));
+        .timeout(const Duration(seconds: 25))) {
+      sb.write(chunk);
+      len += chunk.length;
+      if (!sawSd &&
+          (chunk.contains('browser_native_sd_url') || chunk.contains('sd_src'))) {
+        sawSd = true;
+        if (hit < 0 && sawDash) hit = len;
+      }
+      if (!sawDash && chunk.contains('dash_manifest')) {
+        sawDash = true;
+        if (hit < 0 && sawSd) hit = len;
+      }
+      if (hit >= 0 && len - hit > 90000) break;
+      if (len > 4000000) break;
+    }
+    return sb.toString();
   } finally {
     c.close(force: true);
   }
@@ -97,6 +117,63 @@ Future<int> _size(String url, String ua) async {
     c.close(force: true);
   }
   return -1;
+}
+
+class _Rep {
+  final String url;
+  final int height;
+  final int bandwidth;
+  const _Rep(this.url, this.height, this.bandwidth);
+}
+
+/// Separate picture and sound files from the page's quality list (DASH).
+/// Empty lists when the page has none: the plain HD / Normal files are used.
+({List<_Rep> videos, List<_Rep> audios, double seconds}) _dash(String page) {
+  final videos = <_Rep>[];
+  final audios = <_Rep>[];
+  var seconds = 0.0;
+  try {
+    final m = RegExp(r'"dash_manifest"\s*:\s*"((?:[^"\\]|\\.)*)"')
+        .firstMatch(page);
+    if (m == null) return (videos: videos, audios: audios, seconds: 0.0);
+    final xml = _unescapeJson(m.group(1)!);
+    final d = RegExp(r'mediaPresentationDuration="PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?"')
+        .firstMatch(xml);
+    if (d != null) {
+      seconds = (int.tryParse(d.group(1) ?? '') ?? 0) * 3600.0 +
+          (int.tryParse(d.group(2) ?? '') ?? 0) * 60.0 +
+          (double.tryParse(d.group(3) ?? '') ?? 0);
+    }
+    for (final r in RegExp(r'<Representation\b([^>]*)>(.*?)</Representation>',
+            dotAll: true)
+        .allMatches(xml)) {
+      final at = <String, String>{};
+      for (final a in RegExp(r'([A-Za-z]+)="([^"]*)"').allMatches(r.group(1)!)) {
+        at[a.group(1)!] = a.group(2)!;
+      }
+      final u = RegExp(r'<BaseURL>(.*?)</BaseURL>', dotAll: true)
+          .firstMatch(r.group(2)!)
+          ?.group(1);
+      if (u == null) continue;
+      final url = _unescapeHtml(u.trim());
+      if (!url.startsWith('http')) continue;
+      final codecs = (at['codecs'] ?? '').toLowerCase();
+      final mime = (at['mimeType'] ?? '').toLowerCase();
+      final bw = int.tryParse(at['bandwidth'] ?? '') ?? 0;
+      final h = int.tryParse(at['height'] ?? '') ?? 0;
+      if (mime.startsWith('audio') || codecs.startsWith('mp4a')) {
+        if (codecs.isEmpty || codecs.contains('mp4a')) audios.add(_Rep(url, 0, bw));
+      } else if (h > 0 && (codecs.isEmpty || codecs.contains('avc1'))) {
+        videos.add(_Rep(url, h, bw)); // H.264 only: it can be joined here
+      }
+    }
+  } catch (_) {}
+  videos.sort((a, b) {
+    final c = b.height.compareTo(a.height);
+    return c != 0 ? c : b.bandwidth.compareTo(a.bandwidth);
+  });
+  audios.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+  return (videos: videos, audios: audios, seconds: seconds);
 }
 
 final _urlKeys = RegExp(
@@ -164,6 +241,18 @@ Future<SheetData> _load(String link) async {
   final hdSize = sizes[0], sdSize = sizes[1];
   final hdSame = hd != null && hd == sd;
 
+  // real picture-only and sound-only files, when the page lists them
+  final dash = _dash(page);
+  final bestSound = dash.audios.isEmpty ? null : dash.audios.first;
+  final byHeight = <int, _Rep>{};
+  for (final v in dash.videos) {
+    byHeight.putIfAbsent(v.height, () => v);
+  }
+  final highHeights = bestSound == null
+      ? <int>[]
+      : (byHeight.keys.where((h) => h >= 720).toList()..sort((a, b) => b.compareTo(a)));
+  final soundSize = bestSound == null ? -1 : await _size(bestSound.url, _desktopUa);
+
   SheetChoice file(String label, String url, int bytes, {bool audio = false}) =>
       SheetChoice(
         label: label,
@@ -177,14 +266,36 @@ Future<SheetData> _load(String link) async {
         known: false, // SDM tests the link itself
       );
 
+  SheetChoice joined(int h) {
+    final v = byHeight[h]!;
+    final est = dash.seconds > 0 && v.bandwidth > 0
+        ? ((v.bandwidth + bestSound!.bandwidth) * dash.seconds / 8).round()
+        : -1;
+    return SheetChoice(
+      label: '${h}p',
+      note: 'MP4',
+      url: v.url,
+      bytes: est,
+      ext: 'mp4',
+      mime: 'video/mp4',
+      headers: {'User-Agent': _desktopUa},
+      known: false,
+      audioUrl: bestSound!.url,
+    );
+  }
+
   final videos = <SheetChoice>[
-    if (hd != null && !hdSame) file('HD quality', hd, hdSize),
+    for (final h in highHeights) joined(h),
+    if (hd != null && !hdSame && highHeights.isEmpty) file('HD quality', hd, hdSize),
     if (sd != null) file('Normal quality', sd, sdSize),
     if (sd == null && hd != null) file('Video', hd, hdSize),
   ];
   final soundSource = sd ?? hd!;
   final audios = <SheetChoice>[
-    file('Audio', soundSource, sd != null ? sdSize : hdSize, audio: true),
+    if (bestSound != null)
+      file('Audio', bestSound.url, soundSize, audio: true)
+    else
+      file('Audio', soundSource, sd != null ? sdSize : hdSize, audio: true),
   ];
 
   return SheetData(

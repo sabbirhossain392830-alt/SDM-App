@@ -1071,12 +1071,12 @@ class DownloadManager extends ChangeNotifier {
 
       if (item.hls) {
         await _hlsDownload(item, run);
-        if (item.muxAudio != null) await _joinAudio(item, run);
       } else if (item.rangeSupported && item.total > 0) {
         await _multiSegment(item, run);
       } else {
         await _singleStream(item, run);
       }
+      if (item.muxAudio != null) await _joinAudio(item, run);
 
       run.ticker?.cancel();
       item.downloaded = item.total > 0 ? item.total : item.downloaded;
@@ -1428,23 +1428,30 @@ class DownloadManager extends ChangeNotifier {
   /// Picture-only file is saved: fetch the sound and join both into one mp4.
   Future<void> _joinAudio(DownloadItem item, _Run run) async {
     final video = item.savePath;
+    // "raw:" = a plain audio file (Facebook), otherwise an HLS playlist
+    final m = item.muxAudio!;
+    final rawAudio = m.startsWith('raw:');
     final tmp = DownloadItem(
       id: '${item.id}a',
-      url: item.muxAudio!,
+      url: m.startsWith('raw:') ? m.substring(4) : m.startsWith('hls:') ? m.substring(4) : m,
       fileName: '.${item.fileName}.sound',
       dirPath: item.dirPath,
-      hls: true,
+      hls: !rawAudio,
       headers: item.headers,
     );
     final audioPath = tmp.savePath;
     final outPath = '${item.dirPath}/.${item.fileName}.joined';
     final cleanPath = '${item.dirPath}/.${item.fileName}.adts';
     try {
-      await _hlsDownload(tmp, run);
+      if (rawAudio) {
+        await _singleStream(tmp, run);
+      } else {
+        await _hlsDownload(tmp, run);
+      }
       if (run.token.isCancelled) return;
       // HLS sound pieces start with a small ID3 tag each: joined one after
       // the other they stop the player at the end of the first piece
-      final raw = await _stripId3(audioPath, cleanPath);
+      final raw = rawAudio ? false : await _stripId3(audioPath, cleanPath);
       final bad = await MediaMeta.mux(video, raw ? cleanPath : audioPath, outPath,
           align: raw);
       final out = File(outPath);

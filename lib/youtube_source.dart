@@ -479,6 +479,10 @@ Future<_Direct> _hls(String videoId) async {
       if (pool.isEmpty) return sound.first.$1;
       return (pool.where((a) => a.isDefault).firstOrNull ?? pool.first).url;
     }
+    // the sound is checked at the same time as the pictures
+    final audioCkF = sound.isNotEmpty
+        ? _checkMedia(sound.first.$1, sound.first.$2, why, 'audio')
+        : Future<(bool, int)?>.value(null);
     final byHeight = <int, HlsVariant>{};
     for (final v in master.variants) {
       if (v.height < 144) continue;
@@ -528,7 +532,7 @@ Future<_Direct> _hls(String videoId) async {
 
     // sound only
     if (sound.isNotEmpty) {
-      final ck = await _checkMedia(sound.first.$1, sound.first.$2, why, 'audio');
+      final ck = await audioCkF;
       if (ck != null) {
         audio = SheetChoice(
           label: 'Audio',
@@ -564,14 +568,39 @@ Future<SheetData> _load(String link) async {
           : 'This YouTube link does not point to a video.');
     }
     // title / channel and the stream list are asked at the same time
-    final infoF = yt.videos.get(id).then<Video?>((v) => v).catchError((_) => null);
-    final directF = _direct(id.value); // tested links, never throws
+    final infoF = yt
+        .videos
+        .get(id)
+        .then<Video?>((v) => v)
+        .catchError((_) => null)
+        .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    final altF = _oembed(link); // quick title, in case the page is slow
     final hlsF = _hls(id.value); // piece-by-piece playlist, never throws
+    final viaHls = await hlsF;
+    if (viaHls.videos.isNotEmpty || viaHls.audio != null) {
+      // fast path: the playlist worked, nothing else is waited for
+      final video = await infoF;
+      final alt = video == null ? await altF : null;
+      return SheetData(
+        title: video?.title ?? alt?.title ?? 'YouTube video',
+        byline: video != null
+            ? [video.author, _fmtDuration(video.duration), if (inList) 'only this video']
+                .where((e) => e.isNotEmpty)
+                .join('  ·  ')
+            : (alt?.author ?? ''),
+        thumbnail: _previewThumb(link),
+        videos: viaHls.videos,
+        audios: [if (viaHls.audio != null) viaHls.audio!],
+        note: viaHls.videos.isEmpty
+            ? 'Video check: ${viaHls.why.join(' | ')}'
+            : '',
+      );
+    }
+    // the playlist gave nothing: the older ways, one after the other
+    final directF = _direct(id.value); // tested links, never throws
     var muxedAll = <MuxedStreamInfo>[];
     Object? pkgError;
-    // the tested direct links come first; the package is only the backup
     final first = await directF;
-    final viaHls = await hlsF;
     if (first.videos.isEmpty && viaHls.videos.isEmpty && viaHls.audio == null) {
       try {
         muxedAll = await _muxed(yt, id);
@@ -580,7 +609,7 @@ Future<SheetData> _load(String link) async {
       }
     }
     final video = await infoF;
-    final alt = video == null ? await _oembed(link) : null;
+    final alt = video == null ? await altF : null;
 
     if (muxedAll.isEmpty) {
       // the package found nothing: use the tested direct links
