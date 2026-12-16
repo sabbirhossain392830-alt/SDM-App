@@ -1466,6 +1466,14 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  /// A real tag is followed by the next AAC frame (starts with 0xFFF).
+  static bool _id3Then(Uint8List d, int i) {
+    final size = (d[i + 8] << 7) | d[i + 9];
+    final next = i + 10 + size + ((d[i + 5] & 0x10) != 0 ? 10 : 0);
+    if (next + 1 >= d.length) return true; // tag at the very end
+    return d[next] == 0xFF && (d[next + 1] & 0xF0) == 0xF0;
+  }
+
   /// Removes the ID3 tags between the pieces of an HLS AAC stream. Gives true
   /// when the file was such a stream and [to] holds the clean ADTS data.
   Future<bool> _stripId3(String from, String to) async {
@@ -1479,11 +1487,11 @@ class DownloadManager extends ChangeNotifier {
       var start = 0;
       while (i + 10 <= data.length) {
         if (data[i] == 0x49 && data[i + 1] == 0x44 && data[i + 2] == 0x33 &&
-            data[i + 3] < 0xff && data[i + 6] < 0x80 && data[i + 7] < 0x80 &&
-            data[i + 8] < 0x80 && data[i + 9] < 0x80) {
+            data[i + 3] >= 2 && data[i + 3] <= 4 && data[i + 4] == 0 &&
+            data[i + 6] == 0 && data[i + 7] == 0 && data[i + 8] < 0x20 &&
+            data[i + 9] < 0x80 && _id3Then(data, i)) {
           if (i > start) out.add(Uint8List.sublistView(data, start, i));
-          final size = (data[i + 6] << 21) | (data[i + 7] << 14) |
-              (data[i + 8] << 7) | data[i + 9];
+          final size = (data[i + 8] << 7) | data[i + 9];
           final footer = (data[i + 5] & 0x10) != 0 ? 10 : 0;
           i += 10 + size + footer;
           start = i;
