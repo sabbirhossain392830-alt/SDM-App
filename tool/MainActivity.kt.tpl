@@ -561,6 +561,7 @@ class MainActivity : FlutterActivity() {
                 val o = call.argument<String>("out")
                 Thread {
                     var ok = false
+                    var msg = ""
                     var vx: android.media.MediaExtractor? = null
                     var ax: android.media.MediaExtractor? = null
                     var mx: android.media.MediaMuxer? = null
@@ -589,6 +590,10 @@ class MainActivity : FlutterActivity() {
                             val info = android.media.MediaCodec.BufferInfo()
                             // write picture and sound mixed in time order, so
                             // players find the sound next to the matching picture
+                            var vN = 0
+                            var aN = 0
+                            var vLast = 0L
+                            var aLast = 0L
                             val vs0 = vx.sampleTime
                             val as0 = ax.sampleTime
                             val base = Math.min(if (vs0 < 0) Long.MAX_VALUE else vs0,
@@ -612,6 +617,13 @@ class MainActivity : FlutterActivity() {
                                 info.flags = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
                                     android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                                 mx.writeSampleData(tr, buf, info)
+                                if (useV) {
+                                    vN++
+                                    if (info.presentationTimeUs > vLast) vLast = info.presentationTimeUs
+                                } else {
+                                    aN++
+                                    if (info.presentationTimeUs > aLast) aLast = info.presentationTimeUs
+                                }
                                 ex.advance()
                             }
                             mx.stop()
@@ -629,6 +641,11 @@ class MainActivity : FlutterActivity() {
                                     if (m.startsWith("audio/")) ha = true
                                 }
                                 ok = hv && ha
+                                msg = "video " + vN + " frames " + (vLast / 1000000) + "s, sound " + aN +
+                                    " parts " + (aLast / 1000000) + "s, sound file " +
+                                    (java.io.File(a!!).length() / 1024) + " KB"
+                                // sound far shorter than the picture: a broken file
+                                if (ok && aLast < vLast * 0.9) ok = false
                             } finally {
                                 chk.release()
                             }
@@ -640,7 +657,7 @@ class MainActivity : FlutterActivity() {
                         try { vx?.release() } catch (e: Exception) {}
                         try { ax?.release() } catch (e: Exception) {}
                     }
-                    Handler(Looper.getMainLooper()).post { result.success(ok) }
+                    Handler(Looper.getMainLooper()).post { result.success(if (ok) "" else (if (msg.isEmpty()) "no usable tracks" else msg)) }
                 }.start()
             } else if (call.method != "info") {
                 result.notImplemented()

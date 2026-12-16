@@ -1440,10 +1440,10 @@ class DownloadManager extends ChangeNotifier {
     try {
       await _hlsDownload(tmp, run);
       if (run.token.isCancelled) return;
-      final ok = await MediaMeta.mux(video, audioPath, outPath);
+      final bad = await MediaMeta.mux(video, audioPath, outPath);
       final out = File(outPath);
-      if (!ok || !await out.exists() || await out.length() < 1000) {
-        throw 'Could not join picture and sound';
+      if (bad != null || !await out.exists() || await out.length() < 1000) {
+        throw 'Could not join picture and sound (${bad ?? 'empty file'})';
       }
       await File(video).delete();
       await out.rename(video);
