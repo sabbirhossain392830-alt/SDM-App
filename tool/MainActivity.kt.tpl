@@ -571,11 +571,11 @@ class MainActivity : FlutterActivity() {
                         ax.setDataSource(a!!)
                         var vi = -1
                         for (i in 0 until vx.trackCount) {
-                            if (vx.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true) { vi = i; break }
+                            if (vx.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)== "video/avc") { vi = i; break }
                         }
                         var ai = -1
                         for (i in 0 until ax.trackCount) {
-                            if (ax.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true) { ai = i; break }
+                            if (ax.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)== "audio/mp4a-latm") { ai = i; break }
                         }
                         if (vi >= 0 && ai >= 0) {
                             java.io.File(o!!).delete()
@@ -615,9 +615,25 @@ class MainActivity : FlutterActivity() {
                                 ex.advance()
                             }
                             mx.stop()
-                            ok = true
+                            mx.release()
+                            mx = null
+                            // check the new file really holds picture and sound
+                            val chk = android.media.MediaExtractor()
+                            try {
+                                chk.setDataSource(o)
+                                var hv = false
+                                var ha = false
+                                for (i in 0 until chk.trackCount) {
+                                    val m = chk.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                                    if (m.startsWith("video/")) hv = true
+                                    if (m.startsWith("audio/")) ha = true
+                                }
+                                ok = hv && ha
+                            } finally {
+                                chk.release()
+                            }
                         }
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         ok = false
                     } finally {
                         try { mx?.release() } catch (e: Exception) {}

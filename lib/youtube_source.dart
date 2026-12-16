@@ -486,13 +486,19 @@ Future<_Direct> _hls(String videoId) async {
       if (v.separateAudio) {
         // picture only: joined with the sound later, needs H.264
         if (sound.isEmpty || !c.contains('avc1')) continue;
+        // surround / other sound formats cannot be put in an mp4 here
+        if (RegExp(r'ec-3|ac-3|opus|flac').hasMatch(c)) continue;
       } else if (c.isNotEmpty && !c.contains('mp4a')) {
         continue;
       }
       final cur = byHeight[v.height];
       final isAvc = c.isEmpty || c.contains('avc1');
       final curAvc = cur == null || cur.codecs.isEmpty || cur.codecs.toLowerCase().contains('avc1');
-      if (cur == null || (isAvc && !curAvc)) byHeight[v.height] = v;
+      final hasAac = c.contains('mp4a');
+      final curAac = cur != null && cur.codecs.toLowerCase().contains('mp4a');
+      if (cur == null || (isAvc && !curAvc) || (isAvc == curAvc && hasAac && !curAac)) {
+        byHeight[v.height] = v;
+      }
     }
     final heights = byHeight.keys.toList()..sort((a, b) => b.compareTo(a));
     final checks = await Future.wait([
