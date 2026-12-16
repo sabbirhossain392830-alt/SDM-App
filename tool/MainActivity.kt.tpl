@@ -559,6 +559,7 @@ class MainActivity : FlutterActivity() {
                 val v = call.argument<String>("video")
                 val a = call.argument<String>("audio")
                 val o = call.argument<String>("out")
+                val align = call.argument<Boolean>("align") ?: false
                 Thread {
                     var ok = false
                     var msg = ""
@@ -596,11 +597,13 @@ class MainActivity : FlutterActivity() {
                             var aLast = 0L
                             val vs0 = vx.sampleTime
                             val as0 = ax.sampleTime
+                            // raw AAC has no real times: start it with the picture
+                            val shift = if (align && vs0 >= 0 && as0 >= 0) vs0 - as0 else 0L
                             val base = Math.min(if (vs0 < 0) Long.MAX_VALUE else vs0,
-                                if (as0 < 0) Long.MAX_VALUE else as0)
+                                if (as0 < 0) Long.MAX_VALUE else as0 + shift)
                             while (true) {
                                 val vtm = vx.sampleTime
-                                val atm = ax.sampleTime
+                                val atm = if (ax.sampleTime < 0) -1L else ax.sampleTime + shift
                                 if (vtm < 0 && atm < 0) break
                                 val useV = atm < 0 || (vtm >= 0 && vtm <= atm)
                                 val ex = if (useV) vx else ax
@@ -613,7 +616,7 @@ class MainActivity : FlutterActivity() {
                                 }
                                 info.offset = 0
                                 info.size = n
-                                info.presentationTimeUs = Math.max(0L, ex.sampleTime - base)
+                                info.presentationTimeUs = Math.max(0L, (if (useV) ex.sampleTime else ex.sampleTime + shift) - base)
                                 info.flags = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
                                     android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                                 mx.writeSampleData(tr, buf, info)
