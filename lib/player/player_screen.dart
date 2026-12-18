@@ -395,6 +395,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
     old?.dispose();
     final path = _list[index];
+    // subtitles are looked for while the video starts, not after it
+    final subFilesF = findSubtitleFiles(path);
+    final embF = readEmbeddedSubs(path);
     final c = VideoPlayerController.file(File(path),
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
     try {
@@ -411,13 +414,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     // continue where the person stopped last time
     final saved = _prefs?.getInt('pos:$path') ?? 0;
     final dur = c.value.duration.inMilliseconds;
-    if (saved > 3000 && dur > 0 && saved < dur - 8000) {
-      await c.seekTo(Duration(milliseconds: saved));
-    }
-    await c.setPlaybackSpeed(_speed);
+    // seek, speed and volume together (sound level follows the phone's volume)
+    await Future.wait([
+      if (saved > 3000 && dur > 0 && saved < dur - 8000)
+        c.seekTo(Duration(milliseconds: saved)),
+      c.setPlaybackSpeed(_speed),
+      c.setVolume(1),
+    ]);
     c.addListener(_onTick);
-    // sound level of this player follows the phone's volume
-    await c.setVolume(1);
     await c.play();
     _loadTracks(c);
     _chan.invokeMethod('keepOn', true).catchError((_) {});
@@ -433,7 +437,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     setState(() => _c = c);
     _kickHide();
     _bgSync();
-    findSubtitleFiles(path).then((files) async {
+    subFilesF.then((files) async {
       if (!mounted || id != _loadId) return;
       final best = bestSubtitleFor(path, files);
       final cues = best == null ? const <SubCue>[] : await readSubtitleFile(best);
@@ -446,7 +450,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     });
     // subtitles stored inside the video file
-    readEmbeddedSubs(path).then((emb) {
+    embF.then((emb) {
       if (!mounted || id != _loadId || emb.isEmpty) return;
       setState(() {
         _emb = emb;

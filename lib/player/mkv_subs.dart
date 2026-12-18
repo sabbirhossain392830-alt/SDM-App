@@ -129,6 +129,8 @@ class _Mkv {
         });
       } else if (h.id == 0x1654AE6B) {
         readTracks(data, data + h.size);
+        // no text subtitle track in the file: no need to walk the whole movie
+        if (!tracks.values.any((t) => t.subtitle)) return const [];
       }
       pos = data + h.size;
     }
