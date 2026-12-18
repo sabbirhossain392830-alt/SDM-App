@@ -26,6 +26,7 @@ class DownloadItem {
 
   // runtime only (not persisted)
   double speed = 0; // bytes/sec
+  bool finishing = false; // all bytes are in; the pieces are being joined
 
   DownloadItem({
     required this.id,

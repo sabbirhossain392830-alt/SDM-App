@@ -898,6 +898,8 @@ class _HomeScreenState extends State<HomeScreen> {
       statusColor = cs.error;
     } else if (d.status == DlStatus.paused || d.status == DlStatus.queued) {
       status = tr(dm.waitReason(d) ?? 'Paused');
+    } else if (d.finishing) {
+      status = tr('Finishing…');
     } else {
       status = '${formatBytes(d.speed)}/s · ${formatEta(d)}';
     }
@@ -919,7 +921,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final tint = failed ? cs.error : cs.primary;
       final p = d.total > 0 ? d.progress : 0.0;
       final pct = d.total > 0 ? '${(p * 100).floor()}%' : '…';
-      final right = running
+      final right = running && d.finishing
+          ? tr('Finishing…')
+          : running
           ? '${formatBytes(d.speed)}/s'
           : failed
               ? tr('Failed')
@@ -1017,7 +1021,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: failed ? cs.error : cs.onSurfaceVariant)),
-                    if (running)
+                    if (running && !d.finishing)
                       Text(formatEta(d),
                           style: TextStyle(
                               fontSize: 12, color: cs.onSurfaceVariant)),

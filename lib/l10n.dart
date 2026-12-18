@@ -305,6 +305,7 @@ const Map<String, String> _bn = {
   'Tap "Add link" to paste a file URL,\nor use the browser to find files.':
       'ফাইলের লিংক পেস্ট করতে "লিংক যোগ করুন" চাপুন,\nঅথবা ব্রাউজার দিয়ে ফাইল খুঁজুন।',
   'Failed': 'ব্যর্থ',
+  'Finishing…': 'শেষ করা হচ্ছে…',
   'Open': 'খুলুন',
   'Pause': 'পজ',
   'Retry': 'আবার চেষ্টা',

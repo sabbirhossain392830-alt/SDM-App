@@ -723,20 +723,28 @@ class _PlayerScreenState extends State<PlayerScreen>
         '${seconds > 0 ? '+' : ''}$seconds s');
   }
 
-  void _playPause() {
+  bool _ppBusy = false;
+
+  Future<void> _playPause() async {
     final c = _c;
-    if (c == null) return;
-    if (c.value.isPlaying) {
-      c.pause();
-    } else {
-      if (_ended) {
-        _ended = false;
-        c.seekTo(Duration.zero);
+    if (c == null || _ppBusy) return;
+    _ppBusy = true;
+    try {
+      if (c.value.isPlaying) {
+        await c.pause();
+      } else {
+        if (_ended) {
+          _ended = false;
+          await c.seekTo(Duration.zero);
+        }
+        await c.play();
+        _kickHide();
       }
-      c.play();
-      _kickHide();
+    } catch (_) {
+    } finally {
+      _ppBusy = false;
     }
-    setState(() {});
+    if (mounted) setState(() {});
     _bgSync();
   }
 
@@ -1309,7 +1317,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
 
   Widget _fullControls(VideoPlayerController? c) {
-    final playing = c?.value.isPlaying ?? false;
     Widget plain(IconData i, VoidCallback? f, {double size = 28}) => IconButton(
           iconSize: size,
           color: Colors.white,
@@ -1531,11 +1538,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                         foregroundColor: Colors.white,
                         fixedSize: const Size(68, 68),
                       ),
-                      icon: Icon(playing
-                          ? Icons.pause_rounded
-                          : (_ended
-                              ? Icons.replay_rounded
-                              : Icons.play_arrow_rounded)),
+                      // follows the player itself, so the picture of the
+                      // button is always right, also after a quick tap
+                      icon: c == null
+                          ? const Icon(Icons.play_arrow_rounded)
+                          : ValueListenableBuilder<VideoPlayerValue>(
+                              valueListenable: c,
+                              builder: (_, v, __) => Icon(v.isPlaying
+                                  ? Icons.pause_rounded
+                                  : (_ended
+                                      ? Icons.replay_rounded
+                                      : Icons.play_arrow_rounded)),
+                            ),
                       onPressed: _playPause,
                     ),
                     const SizedBox(width: 22),

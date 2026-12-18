@@ -1553,29 +1553,55 @@ class DownloadManager extends ChangeNotifier {
     final n = _segCountFor(item);
     final out = File(item.savePath);
     if (await out.exists()) await out.delete();
-    final sink = out.openWrite();
+    // paused or removed before the joining starts: the pieces are kept
+    if (run.token.isCancelled && !run.failed) {
+      throw DioException(
+          requestOptions: RequestOptions(path: ''),
+          type: DioExceptionType.cancel);
+    }
+    item.finishing = true;
+    notifyListeners();
     try {
-      for (var i = 0; i < n; i++) {
-        // paused or removed while joining: stop; the pieces are kept
-        if (run.token.isCancelled && !run.failed) {
-          throw DioException(
-              requestOptions: RequestOptions(path: ''),
-              type: DioExceptionType.cancel);
-        }
-        final p = File(_partPath(item, i));
-        if (await p.exists()) {
-          await sink.addStream(p.openRead());
-        }
+      // the first piece becomes the file itself (a rename, no copying); the
+      // others are added behind it in big blocks and removed one by one
+      final first = File(_partPath(item, 0));
+      if (await first.exists()) {
+        await first.rename(out.path);
+      } else {
+        await out.create();
       }
-      await sink.flush();
+      final raf = await out.open(mode: FileMode.append);
+      try {
+        final buf = Uint8List(4 * 1024 * 1024);
+        for (var i = 1; i < n; i++) {
+          final p = File(_partPath(item, i));
+          if (!await p.exists()) continue;
+          final src = await p.open();
+          try {
+            while (true) {
+              final r = await src.readInto(buf);
+              if (r <= 0) break;
+              await raf.writeFrom(buf, 0, r);
+            }
+          } finally {
+            await src.close();
+          }
+          try {
+            await p.delete();
+          } catch (_) {}
+        }
+        await raf.flush();
+      } finally {
+        await raf.close();
+      }
     } catch (_) {
-      await sink.close();
+      item.finishing = false;
       try {
         await out.delete(); // never leave a half-joined file behind
       } catch (_) {}
       rethrow;
     }
-    await sink.close();
+    item.finishing = false;
     if (item.total > 0 && await out.length() != item.total) {
       try {
         await out.delete();
