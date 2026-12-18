@@ -715,16 +715,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     _hudT = Timer(const Duration(milliseconds: 900), () => _hud.value = null);
   }
 
+  Duration? _seekTarget; // where the quick taps are heading
+  DateTime _seekAt = DateTime(0);
+  int _seekAcc = 0; // seconds jumped by the taps in a row
+  DateTime _scrubAt = DateTime(0);
+
+  /// Quick repeated taps add up (+10, +20, +30 s) and each one starts from
+  /// where the last one was heading, not from the still-moving position.
   Future<void> _seekBy(int seconds) async {
     final c = _c;
     if (c == null) return;
+    final now = DateTime.now();
+    final chain = _seekTarget != null &&
+        now.difference(_seekAt).inMilliseconds < 900 &&
+        (_seekAcc > 0) == (seconds > 0);
     final dur = c.value.duration;
-    var t = c.value.position + Duration(seconds: seconds);
+    var t = (chain ? _seekTarget! : c.value.position) + Duration(seconds: seconds);
     if (t < Duration.zero) t = Duration.zero;
     if (t > dur) t = dur;
-    await c.seekTo(t);
+    _seekAcc = chain ? _seekAcc + seconds : seconds;
+    _seekTarget = t;
+    _seekAt = now;
     _showHud(seconds > 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
-        '${seconds > 0 ? '+' : ''}$seconds s');
+        '${_seekAcc > 0 ? '+' : ''}$_seekAcc s');
+    await c.seekTo(t);
   }
 
   bool _ppBusy = false;
@@ -1910,6 +1924,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                     setState(() => _dragV = x);
                     _showHud(Icons.timer_outlined,
                         _fmt(Duration(milliseconds: x.round())));
+                    // the picture follows the finger while it moves
+                    final n = DateTime.now();
+                    if (n.difference(_scrubAt).inMilliseconds > 180) {
+                      _scrubAt = n;
+                      c.seekTo(Duration(milliseconds: x.round()));
+                    }
                   },
                   onChangeEnd: (x) {
                     c.seekTo(Duration(milliseconds: x.round()));
