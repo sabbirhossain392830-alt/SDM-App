@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show compute;
+import 'dart:isolate';
 import 'package:flutter/services.dart';
 
 import 'mkv_subs.dart';
@@ -44,12 +45,68 @@ List<EmbSub> _toEmb(List<dynamic> r) {
   return out;
 }
 
-Future<List<EmbSub>> readEmbeddedSubs(String path) async {
-  // Matroska: read the file here (Android's reader skips its subtitles)
+Isolate? _scanIso;
+ReceivePort? _scanPort;
+
+/// Stops a subtitle scan that is still running in the background.
+void cancelEmbeddedScan() {
+  try {
+    _scanIso?.kill(priority: Isolate.immediate);
+  } catch (_) {}
+  _scanPort?.close();
+  _scanIso = null;
+  _scanPort = null;
+}
+
+/// Subtitle tracks stored inside the video. For Matroska files the tracks
+/// come back at once (empty at first) and their lines are filled in while
+/// the file is read; [onMore] is called each time more lines arrived.
+/// [startFrac] (0..1) is where in the movie reading starts, so the lines for
+/// the part being watched come first.
+Future<List<EmbSub>> readEmbeddedSubs(String path,
+    {double startFrac = 0, void Function()? onMore}) async {
   final ext = path.contains('.') ? path.split('.').last.toLowerCase() : '';
   if (ext == 'mkv' || ext == 'webm' || ext == 'mka') {
     try {
-      final r = _toEmb(await compute(parseMkvSubs, path));
+      cancelEmbeddedScan();
+      final port = ReceivePort();
+      _scanPort = port;
+      final first = Completer<List<EmbSub>>();
+      final byNum = <int, EmbSub>{};
+      port.listen((m) {
+        if (m is! Map) return;
+        if (m['t'] != null) {
+          if (first.isCompleted) return;
+          final out = <EmbSub>[];
+          for (final e in (m['t'] as List)) {
+            final n = (e as Map)['n'] as int;
+            final s = EmbSub(e['label'].toString(), <SubCue>[]);
+            byNum[n] = s;
+            out.add(s);
+          }
+          first.complete(out);
+        } else if (m['c'] != null) {
+          var changed = false;
+          (m['c'] as Map).forEach((k, v) {
+            final s = byNum[k as int];
+            if (s == null) return;
+            for (final l in (v as List)) {
+              final txt = _cleanCue((l as List)[2].toString());
+              if (txt.isEmpty) continue;
+              s.cues.add(SubCue((l[0] as num).toInt(), (l[1] as num).toInt(), txt));
+              changed = true;
+            }
+            s.cues.sort((a, b) => a.startMs.compareTo(b.startMs));
+          });
+          if (changed) onMore?.call();
+        } else if (m['d'] != null) {
+          port.close();
+          if (!first.isCompleted) first.complete(const []);
+        }
+      });
+      _scanIso = await Isolate.spawn(mkvScanEntry, [port.sendPort, path, startFrac]);
+      final r = await first.future.timeout(const Duration(seconds: 12),
+          onTimeout: () => const <EmbSub>[]);
       if (r.isNotEmpty) return r;
     } catch (_) {}
   }

@@ -110,7 +110,10 @@ enum _Panel { audio, sub }
 class _Hud {
   final IconData icon;
   final String text;
-  const _Hud(this.icon, this.text);
+  final double? level; // 0..1: a vertical level bar at the screen edge
+  final int side; // -1 left edge, 1 right edge (level bars)
+  final String? sub; // second line: a big centred message (seeking)
+  const _Hud(this.icon, this.text, {this.level, this.side = 0, this.sub});
 }
 
 class _PlayerScreenState extends State<PlayerScreen>
@@ -153,6 +156,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   List<String> _subChoices = const [];
   List<EmbSub> _emb = const [];
   double _subSize = 17;
+  double _subSpeed = 100; // subtitle timing, percent
   int _subColor = 0; // 0 white, 1 yellow, 2 cyan, 3 green
   int _subBg = 1; // 0 none (outline), 1 soft box, 2 solid box
   double _subLift = 0; // extra distance from the bottom edge
@@ -397,7 +401,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     final path = _list[index];
     // subtitles are looked for while the video starts, not after it
     final subFilesF = findSubtitleFiles(path);
-    final embF = readEmbeddedSubs(path);
     final c = VideoPlayerController.file(File(path),
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
     try {
@@ -449,8 +452,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
       }
     });
-    // subtitles stored inside the video file
-    embF.then((emb) {
+    // subtitles stored inside the video file: the tracks show up at once, their
+    // lines fill in while the file is read (the watched part first)
+    readEmbeddedSubs(path,
+        startFrac: dur > 0 && saved > 3000 ? (saved / dur).clamp(0.0, 1.0) : 0.0,
+        onMore: () {
+      if (mounted && id == _loadId && _panel == _Panel.sub) setState(() {});
+    }).then((emb) {
       if (!mounted || id != _loadId || emb.isEmpty) return;
       setState(() {
         _emb = emb;
@@ -709,8 +717,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_ui) _kickHide();
   }
 
-  void _showHud(IconData icon, String text) {
-    _hud.value = _Hud(icon, text);
+  void _showHud(IconData icon, String text,
+      {double? level, int side = 0, String? sub}) {
+    _hud.value = _Hud(icon, text, level: level, side: side, sub: sub);
     _hudT?.cancel();
     _hudT = Timer(const Duration(milliseconds: 900), () => _hud.value = null);
   }
@@ -896,6 +905,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _chan.invokeMethod('keepOn', false).catchError((_) {});
     _chan.invokeMethod('setBrightness', -1.0).catchError((_) {});
+    cancelEmbeddedScan();
     _c?.removeListener(_onTick);
     _c?.dispose();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -911,12 +921,27 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (left) {
       _bright = (_bright + delta).clamp(0.02, 1.0);
       _chan.invokeMethod('setBrightness', _bright).catchError((_) {});
-      _showHud(Icons.brightness_6_rounded, '${(_bright * 100).round()}%');
+      _showHud(
+          _bright < 0.34
+              ? Icons.brightness_low_rounded
+              : _bright < 0.67
+                  ? Icons.brightness_medium_rounded
+                  : Icons.brightness_high_rounded,
+          '${(_bright * 100).round()}%',
+          level: _bright,
+          side: -1);
     } else {
       _vol = (_vol + delta).clamp(0.0, 1.0);
       _chan.invokeMethod('setVolume', _vol).catchError((_) {});
-      _showHud(_vol == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          '${(_vol * 100).round()}%');
+      _showHud(
+          _vol == 0
+              ? Icons.volume_off_rounded
+              : _vol < 0.5
+                  ? Icons.volume_down_rounded
+                  : Icons.volume_up_rounded,
+          '${(_vol * 100).round()}%',
+          level: _vol,
+          side: 1);
     }
   }
 
@@ -941,7 +966,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         (_seekStartMs + _dragDx / size.width * 120000).clamp(0.0, dur);
     final diff = ((_seekTargetMs - _seekStartMs) / 1000).round();
     _showHud(diff >= 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
-        '${_fmt(Duration(milliseconds: _seekTargetMs.round()))}  (${diff >= 0 ? '+' : ''}$diff s)');
+        _fmt(Duration(milliseconds: _seekTargetMs.round())),
+        sub: '${diff >= 0 ? '+' : ''}$diff s');
   }
 
   void _horzEnd() {
@@ -1064,7 +1090,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       child: ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: c,
         builder: (_, v, __) {
-          final t = cueAt(_cues, v.position.inMilliseconds - _subOffsetMs);
+          final t = cueAt(_cues,
+              ((v.position.inMilliseconds - _subOffsetMs) * _subSpeed / 100).round());
           if (t == null) return const SizedBox.shrink();
           return Center(
             child: Container(
@@ -1235,34 +1262,109 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   double _lastTapX = 0;
 
-  Widget _hudView() => Center(
-        child: IgnorePointer(
-          child: ValueListenableBuilder<_Hud?>(
-            valueListenable: _hud,
-            builder: (_, h, __) => AnimatedOpacity(
-              duration: const Duration(milliseconds: 150),
-              opacity: h == null ? 0 : 1,
-              child: h == null
-                  ? const SizedBox.shrink()
-                  : Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(h.icon, color: Colors.white),
-                        const SizedBox(width: 10),
-                        Text(h.text,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w600)),
-                      ]),
+  _Hud? _lastHud;
+
+  Widget _hudView() => IgnorePointer(
+        child: ValueListenableBuilder<_Hud?>(
+          valueListenable: _hud,
+          builder: (_, h, __) {
+            if (h != null) _lastHud = h;
+            final s = h ?? _lastHud; // keeps its look while it fades out
+            Widget body = const SizedBox.shrink();
+            var al = Alignment.center;
+            if (s != null) {
+              const acc = Color(0xFF4DA3FF);
+              if (s.level != null) {
+                al = s.side < 0 ? Alignment.centerLeft : Alignment.centerRight;
+                body = Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 34),
+                  child: Container(
+                    width: 64,
+                    height: 220,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xB3000000),
+                      borderRadius: BorderRadius.circular(32),
                     ),
-            ),
-          ),
+                    child: Column(children: [
+                      Text(s.text,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: Container(
+                          width: 8,
+                          decoration: BoxDecoration(
+                              color: Colors.white24,
+                              borderRadius: BorderRadius.circular(4)),
+                          alignment: Alignment.bottomCenter,
+                          child: FractionallySizedBox(
+                            heightFactor: s.level!.clamp(0.0, 1.0),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                  color: acc,
+                                  borderRadius: BorderRadius.circular(4)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Icon(s.icon, color: Colors.white, size: 24),
+                    ]),
+                  ),
+                );
+              } else if (s.sub != null) {
+                body = Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xB8000000),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(s.icon, color: Colors.white, size: 30),
+                    const SizedBox(height: 4),
+                    Text(s.text,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 34,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()])),
+                    Text(s.sub!,
+                        style: const TextStyle(
+                            color: acc,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700)),
+                  ]),
+                );
+              } else {
+                body = Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(s.icon, color: Colors.white),
+                    const SizedBox(width: 10),
+                    Text(s.text,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600)),
+                  ]),
+                );
+              }
+            }
+            return AnimatedOpacity(
+              duration: const Duration(milliseconds: 160),
+              opacity: h == null ? 0 : 1,
+              child: Align(alignment: al, child: body),
+            );
+          },
         ),
       );
 
@@ -1595,72 +1697,112 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // ------------------------------------------------- side panel (audio / subtitles)
 
+  bool _styleOpen = false; // subtitle look settings shown under the list
+
   Widget _panelView() {
     final w = MediaQuery.sizeOf(context).width;
+    const acc = Color(0xFF4DA3FF);
+    const ring = Color(0xFF5B6B9A);
     Widget head(String t) => Padding(
-          padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+          padding: const EdgeInsets.fromLTRB(8, 20, 8, 12),
           child: Text(t,
               style: const TextStyle(
-                  color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+                  color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700)),
         );
-    Widget radio(String t, bool on, VoidCallback? f) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Material(
-            color: on
-                ? const Color(0xFF60A5FA).withValues(alpha: 0.16)
-                : Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: f,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                      color: on ? const Color(0xFF60A5FA) : Colors.transparent,
-                      width: 1.4),
-                ),
-                child: Row(children: [
-                  Expanded(
-                      child: Text(t,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight:
-                                  on ? FontWeight.w700 : FontWeight.w500))),
-                  if (on)
-                    const Icon(Icons.check_circle_rounded,
-                        color: Color(0xFF60A5FA), size: 24),
-                ]),
-              ),
-            ),
+    Widget mark(bool on, bool box) => AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            shape: box ? BoxShape.rectangle : BoxShape.circle,
+            borderRadius: box ? BorderRadius.circular(6) : null,
+            color: box && on ? acc : Colors.transparent,
+            border: Border.all(color: on ? acc : ring, width: 2.4),
+          ),
+          child: box
+              ? (on
+                  ? const Icon(Icons.check_rounded, size: 20, color: Colors.black)
+                  : null)
+              : (on
+                  ? Center(
+                      child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: const BoxDecoration(
+                              color: acc, shape: BoxShape.circle)))
+                  : null),
+        );
+    Widget row(String t, bool on, VoidCallback? f, {bool box = false}) => InkWell(
+          onTap: f,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 15),
+            child: Row(children: [
+              mark(on, box),
+              const SizedBox(width: 20),
+              Expanded(
+                  child: Text(t,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: on ? FontWeight.w600 : FontWeight.w400))),
+            ]),
+          ),
+        );
+    Widget action(String t, VoidCallback? f, {IconData? icon, IconData? trail}) =>
+        InkWell(
+          onTap: f,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 20),
+            child: Row(children: [
+              if (icon != null) ...[
+                Icon(icon, color: Colors.white70, size: 24),
+                const SizedBox(width: 16),
+              ],
+              Expanded(
+                  child: Text(t,
+                      style: const TextStyle(color: Colors.white, fontSize: 19))),
+              if (trail != null) Icon(trail, color: Colors.white54, size: 26),
+            ]),
+          ),
+        );
+    Widget line() => Container(
+        height: 1,
+        margin: const EdgeInsets.symmetric(vertical: 10),
+        color: Colors.white12);
+    Widget round(IconData i, VoidCallback f) => Material(
+          color: const Color(0xFF262B30),
+          shape: const CircleBorder(),
+          child: InkResponse(
+            onTap: f,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+                width: 54,
+                height: 54,
+                child: Icon(i, color: Colors.white, size: 28)),
           ),
         );
     Widget stepper(String label, String value, VoidCallback minus, VoidCallback plus) =>
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(children: [
             Expanded(
                 child: Text(label,
-                    style: const TextStyle(color: Colors.white, fontSize: 17))),
-            IconButton.filledTonal(
-                icon: const Icon(Icons.remove_rounded), onPressed: minus),
+                    style: const TextStyle(color: Colors.white, fontSize: 19))),
+            round(Icons.remove_rounded, minus),
             Container(
-              width: 84,
-              height: 40,
+              width: 112,
+              height: 50,
               alignment: Alignment.center,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
+              margin: const EdgeInsets.symmetric(horizontal: 8),
               decoration: BoxDecoration(
-                  color: Colors.white10, borderRadius: BorderRadius.circular(6)),
+                  color: const Color(0xFF1C2126),
+                  borderRadius: BorderRadius.circular(8)),
               child: Text(value,
-                  style: const TextStyle(color: Colors.white, fontSize: 16)),
+                  style: const TextStyle(color: Colors.white, fontSize: 20)),
             ),
-            IconButton.filledTonal(
-                icon: const Icon(Icons.add_rounded), onPressed: plus),
+            round(Icons.add_rounded, plus),
           ]),
         );
     final audio = _panel == _Panel.audio;
@@ -1668,88 +1810,58 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (audio) ...[
         head(tr('Audio track')),
         if (_tracks.isEmpty)
-          radio(tr('Default audio track'), !_audioOff, () {
+          row(tr('Default audio track'), !_audioOff, () {
             setState(() => _audioOff = false);
             _c?.setVolume(1);
           })
         else
           for (final e in _trackNames().asMap().entries)
-            radio(e.value, !_audioOff && _tracks[e.key].isSelected == true,
-                () {
+            row(e.value, !_audioOff && _tracks[e.key].isSelected == true, () {
               setState(() => _audioOff = false);
               _c?.setVolume(1);
               _pickTrack(_tracks[e.key]);
             }),
-        radio(tr('Disable'), _audioOff, () {
+        row(tr('Disable'), _audioOff, () {
           setState(() => _audioOff = true);
           _c?.setVolume(0);
         }),
-        const Divider(color: Colors.white12),
+        line(),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(children: [
             Icon(_vol == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                 color: Colors.white),
             Expanded(
               child: Slider(
                 value: _vol,
+                activeColor: acc,
                 onChanged: (x) {
                   setState(() => _vol = x);
                   _chan.invokeMethod('setVolume', x).catchError((_) {});
                 },
               ),
             ),
-            Text('${(_vol * 100).round()}%',
-                style: const TextStyle(color: Colors.white)),
+            SizedBox(
+              width: 48,
+              child: Text('${(_vol * 100).round()}%',
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(color: Colors.white, fontSize: 16)),
+            ),
           ]),
         ),
-        const Divider(color: Colors.white12),
-        InkWell(
-          onTap: () {
-            setState(() => _panel = null);
-            _external();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Row(children: [
-              const Icon(Icons.open_in_new_rounded, color: Colors.white),
-              const SizedBox(width: 14),
-              Expanded(
-                  child: Text(tr('Other audio tracks or sound missing? Open in another player'),
-                      style: const TextStyle(color: Colors.white, fontSize: 15))),
-            ]),
-          ),
-        ),
+        line(),
+        action(tr('Open in another player'), () {
+          setState(() => _panel = null);
+          _external();
+        }, icon: Icons.open_in_new_rounded),
       ] else ...[
         head(tr('Subtitle')),
-        // one switch for the whole thing
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Material(
-            color: Colors.white10,
-            borderRadius: BorderRadius.circular(14),
-            child: SwitchListTile(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              title: Text(tr('Show subtitles'),
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600)),
-              value: _subsOn && _cues.isNotEmpty,
-              onChanged: (v) => setState(() {
-                _subsOn = v;
-                if (v && _cues.isEmpty && _emb.isNotEmpty) {
-                  _cues = _emb.first.cues;
-                  _subFile = 'emb:0';
-                }
-              }),
-            ),
-          ),
-        ),
         for (final f in _subChoices)
-          radio(_name(f), _subsOn && _cues.isNotEmpty && _subFile == f,
-              () async {
+          row(_name(f), _subsOn && _cues.isNotEmpty && _subFile == f, () async {
+            if (_subsOn && _subFile == f) {
+              setState(() => _subsOn = false); // tap the ticked one: off
+              return;
+            }
             final cues = await readSubtitleFile(f);
             if (!mounted) return;
             setState(() {
@@ -1759,130 +1871,159 @@ class _PlayerScreenState extends State<PlayerScreen>
                 _subsOn = true;
               }
             });
-            if (cues.isEmpty) _showHud(Icons.subtitles_off_rounded, tr('Could not read this subtitle'));
-          }),
+            if (cues.isEmpty) {
+              _showHud(Icons.subtitles_off_rounded, tr('Could not read this subtitle'));
+            }
+          }, box: true),
         for (var i = 0; i < _emb.length; i++)
-          radio('${tr('Built-in')}: ${_emb[i].label}',
-              _subsOn && _cues.isNotEmpty && _subFile == 'emb:$i', () {
+          row(_emb[i].label, _subsOn && _subFile == 'emb:$i', () {
             setState(() {
-              _cues = _emb[i].cues;
-              _subFile = 'emb:$i';
-              _subsOn = true;
+              if (_subsOn && _subFile == 'emb:$i') {
+                _subsOn = false;
+              } else {
+                _cues = _emb[i].cues;
+                _subFile = 'emb:$i';
+                _subsOn = true;
+              }
             });
-          }),
+          }, box: true),
         if (_subChoices.isEmpty && _emb.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             child: Text(
                 tr('No subtitle found. Put an .srt or .vtt file with the same name next to the video.'),
-                style: const TextStyle(color: Colors.white60, fontSize: 14)),
+                style: const TextStyle(color: Colors.white60, fontSize: 15)),
           ),
-        const Divider(color: Colors.white12),
+        line(),
         stepper(
             tr('Synchronization'),
-            '${(_subOffsetMs / 1000).toStringAsFixed(2)}s',
-            () => setState(() => _subOffsetMs -= 250),
-            () => setState(() => _subOffsetMs += 250)),
-        stepper(tr('Size'), '${_subSize.round()}', () {
-          setState(() => _subSize = (_subSize - 2).clamp(11, 40));
-          _saveSubStyle();
-        }, () {
-          setState(() => _subSize = (_subSize + 2).clamp(11, 40));
-          _saveSubStyle();
-        }),
-        stepper(tr('Position'), '${(_subLift / 10).round()}', () {
-          setState(() => _subLift = (_subLift - 20).clamp(0.0, 200.0));
-          _saveSubStyle();
-        }, () {
-          setState(() => _subLift = (_subLift + 20).clamp(0.0, 200.0));
-          _saveSubStyle();
-        }),
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 4),
-          child: Text(tr('Text colour'),
-              style: const TextStyle(color: Colors.white, fontSize: 17)),
-        ),
-        Row(children: [
-          for (var i = 0; i < _subColors.length; i++)
-            GestureDetector(
-              onTap: () {
-                setState(() => _subColor = i);
-                _saveSubStyle();
-              },
-              child: Container(
-                width: 44,
-                height: 44,
-                margin: const EdgeInsets.only(right: 12, top: 4, bottom: 4),
-                decoration: BoxDecoration(
-                  color: _subColors[i],
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                      color: _subColor == i
-                          ? const Color(0xFF60A5FA)
-                          : Colors.white24,
-                      width: _subColor == i ? 3 : 1),
-                ),
-              ),
-            ),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 6),
-          child: Text(tr('Background'),
-              style: const TextStyle(color: Colors.white, fontSize: 17)),
-        ),
-        Wrap(spacing: 8, children: [
-          for (final e in [(0, 'None'), (1, 'Soft'), (2, 'Solid')])
-            ChoiceChip(
-              label: Text(tr(e.$2)),
-              selected: _subBg == e.$1,
-              onSelected: (_) {
-                setState(() => _subBg = e.$1);
-                _saveSubStyle();
-              },
-            ),
-        ]),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () {
-              setState(() {
-                _subSize = 17;
-                _subColor = 0;
-                _subBg = 1;
-                _subLift = 0;
-                _subOffsetMs = 0;
-              });
-              _saveSubStyle();
-            },
-            icon: const Icon(Icons.restart_alt_rounded),
-            label: Text(tr('Reset')),
+            '${(_subOffsetMs / 1000).toStringAsFixed(1)}s',
+            () => setState(() => _subOffsetMs -= 100),
+            () => setState(() => _subOffsetMs += 100)),
+        stepper(
+            tr('Speed'),
+            '${_subSpeed.toStringAsFixed(1)}%',
+            () => setState(() => _subSpeed = (_subSpeed - 0.5).clamp(50.0, 150.0)),
+            () => setState(() => _subSpeed = (_subSpeed + 0.5).clamp(50.0, 150.0))),
+        action(tr('Style'), () => setState(() => _styleOpen = !_styleOpen),
+            trail: _styleOpen
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded),
+        if (_styleOpen) ...[
+          stepper(tr('Size'), '${_subSize.round()}', () {
+            setState(() => _subSize = (_subSize - 2).clamp(11, 40));
+            _saveSubStyle();
+          }, () {
+            setState(() => _subSize = (_subSize + 2).clamp(11, 40));
+            _saveSubStyle();
+          }),
+          stepper(tr('Position'), '${(_subLift / 10).round()}', () {
+            setState(() => _subLift = (_subLift - 20).clamp(0.0, 200.0));
+            _saveSubStyle();
+          }, () {
+            setState(() => _subLift = (_subLift + 20).clamp(0.0, 200.0));
+            _saveSubStyle();
+          }),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+            child: Text(tr('Text colour'),
+                style: const TextStyle(color: Colors.white, fontSize: 19)),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(children: [
+              for (var i = 0; i < _subColors.length; i++)
+                GestureDetector(
+                  onTap: () {
+                    setState(() => _subColor = i);
+                    _saveSubStyle();
+                  },
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    margin: const EdgeInsets.only(right: 12, top: 4, bottom: 4),
+                    decoration: BoxDecoration(
+                      color: _subColors[i],
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: _subColor == i ? acc : Colors.white24,
+                          width: _subColor == i ? 3 : 1),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
+            child: Text(tr('Background'),
+                style: const TextStyle(color: Colors.white, fontSize: 19)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Wrap(spacing: 8, children: [
+              for (final e in [(0, 'None'), (1, 'Soft'), (2, 'Solid')])
+                ChoiceChip(
+                  label: Text(tr(e.$2)),
+                  selected: _subBg == e.$1,
+                  onSelected: (_) {
+                    setState(() => _subBg = e.$1);
+                    _saveSubStyle();
+                  },
+                ),
+            ]),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () {
+                setState(() {
+                  _subSize = 17;
+                  _subColor = 0;
+                  _subBg = 1;
+                  _subLift = 0;
+                  _subOffsetMs = 0;
+                  _subSpeed = 100;
+                });
+                _saveSubStyle();
+              },
+              icon: const Icon(Icons.restart_alt_rounded),
+              label: Text(tr('Reset')),
+            ),
+          ),
+        ],
       ],
     ];
+    final pw = w > 700 ? (w * 0.42).clamp(380.0, 560.0) : w * 0.88;
     return Stack(children: [
       Positioned.fill(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _panel = null),
-          child: Container(color: Colors.black38),
+          child: Container(color: Colors.black26),
         ),
       ),
       Positioned(
         right: 0,
         top: 0,
         bottom: 0,
-        width: w > 700 ? 430 : w * 0.8,
-        child: Material(
-          color: const Color(0xF2101418),
-          borderRadius:
-              const BorderRadius.horizontal(left: Radius.circular(22)),
-          clipBehavior: Clip.antiAlias,
+        width: pw + 60,
+        child: DecoratedBox(
+          // the picture fades into the panel, no hard box
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Color(0x00000000), Color(0xD9000000), Color(0xF2000000)],
+              stops: [0, 0.3, 1],
+            ),
+          ),
           child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              children: children,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 60),
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                children: children,
+              ),
             ),
           ),
         ),

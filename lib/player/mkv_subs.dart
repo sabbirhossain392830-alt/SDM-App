@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 /// Reads the text subtitle tracks stored inside a Matroska (.mkv / .webm)
@@ -100,6 +101,129 @@ class _Mkv {
       v = (v << 8) | b[off + i];
     }
     return v;
+  }
+
+  int segEnd = 0;
+  int firstCluster = -1;
+  int segStart = 0;
+
+  static String labelOf(_Track t) {
+    final name = t.name.trim();
+    final lang = t.lang.trim();
+    return name.isNotEmpty
+        ? (lang.isNotEmpty && !name.contains('[') && !name.contains(lang)
+            ? '$name [$lang]'
+            : name)
+        : (lang.isNotEmpty ? lang : 'Subtitle ${t.number}');
+  }
+
+  /// Reads only the start of the file (up to the first Cluster): which text
+  /// subtitle tracks exist. Gives them as [{n, label}].
+  List<Map<String, Object>> open() {
+    final h0 = head(0);
+    if (h0 == null || h0.id != 0x1A45DFA3 || h0.size < 0) return const [];
+    var pos = h0.len + h0.size;
+    final seg = head(pos);
+    if (seg == null || seg.id != 0x18538067) return const [];
+    segStart = pos + seg.len;
+    segEnd = seg.size < 0 ? len : (segStart + seg.size).clamp(0, len);
+    pos = segStart;
+    while (pos < segEnd) {
+      final h = head(pos);
+      if (h == null) break;
+      final data = pos + h.len;
+      if (h.id == 0x1F43B675) {
+        firstCluster = pos;
+        break;
+      }
+      if (h.size < 0) break;
+      if (h.id == 0x1549A966) {
+        final b = bytesAt(data, h.size.clamp(0, 4096));
+        _kids(b, (id, off, size) {
+          if (id == 0x2AD7B1) scale = _uint(b, off, size);
+        });
+      } else if (h.id == 0x1654AE6B) {
+        readTracks(data, data + h.size);
+      }
+      pos = data + h.size;
+    }
+    if (firstCluster < 0) return const [];
+    final list = tracks.values.where((t) => t.subtitle).toList()
+      ..sort((a, b) => a.number.compareTo(b.number));
+    return [
+      for (final t in list.take(8)) {'n': t.number, 'label': labelOf(t)}
+    ];
+  }
+
+  /// Finds a Cluster that starts at or after [guess] (jumping into the middle
+  /// of the file). Null if none is found nearby.
+  int? resync(int guess) {
+    final n = 1 << 20;
+    if (guess + 16 > segEnd) return null;
+    final b = bytesAt(guess, n);
+    for (var i = 0; i + 4 < b.length; i++) {
+      if (b[i] == 0x1F && b[i + 1] == 0x43 && b[i + 2] == 0xB6 && b[i + 3] == 0x75) {
+        final h = head(guess + i);
+        if (h == null || h.id != 0x1F43B675 || h.size <= 0 || h.size > (64 << 20)) {
+          continue;
+        }
+        final nx = head(guess + i + h.len + h.size);
+        if (nx != null && (nx.id == 0x1F43B675 || nx.id == 0x1C53BB6B)) {
+          return guess + i;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Walks the clusters; [emit] is called now and then with the new cues
+  /// ({track number: [[start, end, text], ...]}) so subtitles can show up
+  /// while the rest of the file is still being read.
+  void scan(double startFrac, void Function(Map<int, List<List<Object>>>) emit) {
+    final sent = <int, int>{};
+    final sw = Stopwatch()..start();
+    var last = 0;
+    void flush() {
+      final out = <int, List<List<Object>>>{};
+      tracks.forEach((n, t) {
+        if (!t.subtitle) return;
+        final from = sent[n] ?? 0;
+        if (t.cues.length > from) {
+          out[n] = t.cues.sublist(from).map((e) => e.toList()).toList();
+          sent[n] = t.cues.length;
+        }
+      });
+      if (out.isNotEmpty) emit(out);
+    }
+
+    void walk(int from, int to) {
+      var pos = from;
+      while (pos < to) {
+        final h = head(pos);
+        if (h == null) break;
+        final data = pos + h.len;
+        if (h.id == 0x1F43B675) {
+          pos = cluster(data, h.size < 0 ? segEnd : (data + h.size).clamp(0, segEnd),
+              h.size < 0);
+          if (sw.elapsedMilliseconds - last > 600) {
+            last = sw.elapsedMilliseconds;
+            flush();
+          }
+          continue;
+        }
+        if (h.size < 0) break;
+        pos = data + h.size;
+      }
+    }
+
+    var startPos = firstCluster;
+    if (startFrac > 0.03) {
+      final g = segStart + ((segEnd - segStart) * startFrac).round();
+      startPos = resync(g) ?? firstCluster;
+    }
+    walk(startPos, segEnd);
+    if (startPos > firstCluster) walk(firstCluster, startPos);
+    flush();
   }
 
   List<Map<String, dynamic>> run() {
@@ -330,5 +454,31 @@ class _Mkv {
     }
     final startMs = ((ct + rel) * scale / 1000000).round();
     return [track, startMs < 0 ? 0 : startMs, text];
+  }
+}
+
+/// Entry point of the scanning isolate: [port, path, startFrac].
+/// Messages: {'t': [{n,label}]} once, {'c': {track: cues}} many times,
+/// {'d': 1} at the end.
+void mkvScanEntry(List<Object> a) {
+  final port = a[0] as SendPort;
+  final path = a[1] as String;
+  final frac = (a[2] as num).toDouble();
+  RandomAccessFile? f;
+  var sentTracks = false;
+  try {
+    f = File(path).openSync();
+    final m = _Mkv(f);
+    final t = m.open();
+    port.send({'t': t});
+    sentTracks = true;
+    if (t.isNotEmpty) m.scan(frac, (c) => port.send({'c': c}));
+  } catch (_) {
+    if (!sentTracks) port.send({'t': const []});
+  } finally {
+    try {
+      f?.closeSync();
+    } catch (_) {}
+    port.send({'d': 1});
   }
 }
