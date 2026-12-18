@@ -127,6 +127,7 @@ String _safe(String s) {
 }
 
 String _qualityName(MediaEntry e) {
+  if (e.file) return e.label.isNotEmpty ? e.label : tr('File');
   if (e.audio) {
     if (e.label.isNotEmpty) return e.label;
     return tr('Audio');
@@ -237,6 +238,10 @@ Future<String> _pageTitle(BrowserTab tab) async {
 }
 
 Future<String> _fileNameFor(BrowserTab tab, MediaEntry e) async {
+  if (e.file) {
+    // a plain file keeps the name it has in the link
+    return e.label.isNotEmpty ? _safe(e.label) : 'file.${e.ext}';
+  }
   final fromUrl = _nameFromUrl(e);
   if (fromUrl != null) return '$fromUrl.${e.ext}';
   var base = await _pageTitle(tab);
@@ -293,10 +298,12 @@ class _MediaSheet extends StatefulWidget {
 }
 
 class _MediaSheetState extends State<_MediaSheet> {
-  bool? _audioTab; // null = pick automatically
+  int? _tab; // null = pick automatically: 0 video, 1 audio, 2 files
 
-  List<MediaEntry> _sorted(bool audio) {
-    final l = widget.tab.media.where((e) => e.audio == audio).toList();
+  List<MediaEntry> _sorted(int kind) {
+    final l = widget.tab.media
+        .where((e) => kind == 2 ? e.file : (!e.file && e.audio == (kind == 1)))
+        .toList();
     l.sort((a, b) {
       final h = b.height.compareTo(a.height);
       if (h != 0) return h;
@@ -347,11 +354,22 @@ class _MediaSheetState extends State<_MediaSheet> {
     return ListenableBuilder(
       listenable: widget.tab,
       builder: (context, _) {
-        final videos = _sorted(false);
-        final audios = _sorted(true);
-        final audioTab = _audioTab ?? (videos.isEmpty && audios.isNotEmpty);
-        final list = audioTab ? audios : videos;
-        final best = list.where((e) => e.downloadable).firstOrNull;
+        final videos = _sorted(0);
+        final audios = _sorted(1);
+        final files = _sorted(2);
+        final tabIdx = _tab ??
+            (videos.isNotEmpty
+                ? 0
+                : audios.isNotEmpty
+                    ? 1
+                    : files.isNotEmpty
+                        ? 2
+                        : 0);
+        final audioTab = tabIdx == 1;
+        final fileTab = tabIdx == 2;
+        final list = fileTab ? files : (audioTab ? audios : videos);
+        final best =
+            fileTab ? null : list.where((e) => e.downloadable).firstOrNull;
         final title = widget.tab.title.isNotEmpty
             ? widget.tab.title
             : widget.tab.host;
@@ -380,7 +398,7 @@ class _MediaSheetState extends State<_MediaSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const T('Audio / video on this page',
+                        const T('Audio / video / files on this page',
                             style: TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.w800)),
                         if (title.isNotEmpty)
@@ -397,11 +415,14 @@ class _MediaSheetState extends State<_MediaSheet> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(children: [
-                  _tabChip(cs, !audioTab, Icons.movie_rounded, tr('Video'),
-                      videos.length, () => setState(() => _audioTab = false)),
-                  const SizedBox(width: 10),
+                  _tabChip(cs, tabIdx == 0, Icons.movie_rounded, tr('Video'),
+                      videos.length, () => setState(() => _tab = 0)),
+                  const SizedBox(width: 8),
                   _tabChip(cs, audioTab, Icons.music_note_rounded, tr('Audio'),
-                      audios.length, () => setState(() => _audioTab = true)),
+                      audios.length, () => setState(() => _tab = 1)),
+                  const SizedBox(width: 8),
+                  _tabChip(cs, fileTab, Icons.folder_zip_rounded, tr('Files'),
+                      files.length, () => setState(() => _tab = 2)),
                 ]),
               ),
               if (best != null && list.length > 1)
@@ -431,14 +452,18 @@ class _MediaSheetState extends State<_MediaSheet> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                  audioTab
+                                  fileTab
+                                      ? Icons.folder_off_rounded
+                                      : audioTab
                                       ? Icons.music_off_rounded
                                       : Icons.videocam_off_rounded,
                                   size: 54,
                                   color: cs.outline),
                               const SizedBox(height: 12),
                               T(
-                                audioTab
+                                fileTab
+                                    ? 'No file links found on this page yet.'
+                                    : audioTab
                                     ? 'No audio found yet. Play it on the page and it appears here.'
                                     : 'No video found yet. Play it on the page and it appears here.',
                                 textAlign: TextAlign.center,
@@ -543,6 +568,7 @@ class _MediaRowState extends State<_MediaRow> {
   }
 
   Color _badge() {
+    if (e.file) return const Color(0xFF0D9488);
     if (e.audio) return const Color(0xFF8B5CF6);
     final h = e.height;
     if (h >= 2160) return const Color(0xFFE11D48);
@@ -616,7 +642,9 @@ class _MediaRowState extends State<_MediaRow> {
                           colors: [c, c.withValues(alpha: 0.7)]),
                     ),
                     child: Icon(
-                        e.audio
+                        e.file
+                            ? Icons.folder_zip_rounded
+                            : e.audio
                             ? Icons.music_note_rounded
                             : Icons.play_arrow_rounded,
                         color: Colors.white,

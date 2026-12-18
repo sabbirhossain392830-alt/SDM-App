@@ -22,6 +22,7 @@ class MediaEntry {
   bool encrypted;
   bool live;
   bool separateAudio; // video whose sound is a separate stream
+  bool file; // a plain file (zip, apk, pdf ...) found on the page
   String label;
 
   /// Referer that worked when the playlist was read ('' = none, null = page).
@@ -39,6 +40,7 @@ class MediaEntry {
     this.encrypted = false,
     this.live = false,
     this.separateAudio = false,
+    this.file = false,
     this.label = '',
     this.referer,
   });

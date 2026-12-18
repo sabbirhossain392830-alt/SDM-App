@@ -443,7 +443,9 @@ class BrowserController extends ChangeNotifier {
     blockAds = p.getBool('b_blockAds') ?? true;
     blockGambling = p.getBool('b_blockGambling') ?? true;
     // capturing is on by default now (key renamed so old 'off' is not kept)
-    captureMedia = p.getBool('b_capture2') ?? true;
+    // capture is switched off every time the app starts: the person turns it
+    // on when wanted (the stored value is not used)
+    captureMedia = false;
     bubbleX = p.getDouble('b_bx') ?? 1.0;
     bubbleY = p.getDouble('b_by') ?? 0.72;
     desktopMode = p.getBool('b_desktop') ?? false;
@@ -1458,11 +1460,26 @@ class BrowserController extends ChangeNotifier {
   // -------------------------------------------------------------- media
 
   static const _audioExt = {
-    'mp3', 'm4a', 'aac', 'ogg', 'wav', 'flac', 'opus', 'weba', 'mka'
+    'mp3', 'm4a', 'aac', 'ogg', 'wav', 'flac', 'opus', 'weba', 'mka', 'wma',
+    'amr'
   };
   static const _videoExt = {
-    'mp4', 'webm', 'mkv', 'mov', '3gp', 'm4v', 'flv', 'avi', 'mpg', 'mpeg'
+    'mp4', 'webm', 'mkv', 'mov', '3gp', 'm4v', 'flv', 'avi', 'mpg', 'mpeg',
+    'wmv', 'ogv', 'f4v'
   };
+  static const _fileExt = {
+    'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso', 'apk', 'xapk',
+    'apkm', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'epub',
+    'torrent', 'exe', 'msi', 'dmg', 'csv',
+  };
+
+  /// A plain downloadable file (archive, app, document) behind a link.
+  bool isCapturableFile(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null || !(u.scheme == 'http' || u.scheme == 'https')) return false;
+    if (blockAds && _isAdHost(u.host.toLowerCase())) return false;
+    return _fileExt.contains(_extOf(url));
+  }
 
   /// True when [host] belongs to an ad / tracker / pop-up network.
   bool isAdHost(String host) => _isAdHost(host);
@@ -1528,6 +1545,21 @@ class BrowserController extends ChangeNotifier {
       String label = '',
       bool hls = false}) {
     if (!captureMedia) return;
+    if (element == 'file') {
+      if (!isCapturableFile(url)) return;
+      final k = _mediaKey(url);
+      if (t.media.any((e) => _mediaKey(e.url) == k)) return;
+      var name = '';
+      try {
+        name = Uri.decodeComponent(Uri.parse(url).pathSegments.last);
+      } catch (_) {}
+      final entry = MediaEntry(url, file: true, label: name);
+      t.media.add(entry);
+      _refine(t, entry);
+      if (t.media.length > 80) t.media.removeRange(0, t.media.length - 80);
+      t.update(() {});
+      return;
+    }
     if (!isCapturableMedia(url, fromMediaElement: element != null)) return;
     final ext = _extOf(url);
     // the same file often comes back with a new token in the address:

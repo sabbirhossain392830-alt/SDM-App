@@ -164,6 +164,8 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _wasCapture = browser.captureMedia;
+    browser.addListener(_onBrowser);
 
     tab.findController = FindInteractionController(
       onFindResultReceived:
@@ -558,6 +560,16 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
     });
   });
   try{
+    // links to archives, apps and documents on the page
+    var fx=/\\.(zip|rar|7z|tar|gz|tgz|bz2|xz|iso|apk|xapk|apkm|pdf|docx?|xlsx?|pptx?|epub|torrent|exe|msi|dmg|csv)(\\?|#|\$)/i;
+    var fn=0;
+    document.querySelectorAll('a[href]').forEach(function(a){
+      if(fn>=60) return;
+      var h=a.href||'';
+      if(fx.test(h)){ out.push({u:h,k:'file',h:0}); fn++; }
+    });
+  }catch(x){}
+  try{
     performance.getEntriesByType('resource').forEach(function(r){
       if(r.initiatorType==='audio'||r.initiatorType==='video') out.push({u:r.name,k:r.initiatorType,h:0});
     });
@@ -605,7 +617,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
   }catch(x){}
   // players that fetch their stream by script (HLS / mp4 / audio): report the
   // address as soon as the request is made
-  var re=/\\.(m3u8|mp4|webm|mkv|m4v|mov|flv|mp3|m4a|aac|ogg|opus|wav|flac)(\\?|#|\$)/i;
+  var re=/\\.(m3u8|mp4|webm|mkv|m4v|mov|flv|wmv|ogv|f4v|mp3|m4a|aac|ogg|opus|wav|flac|wma|amr)(\\?|#|\$)/i;
   function seen(u){
     try{
       if(!u||typeof u!=='string') return;
@@ -736,7 +748,7 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
     if (e is! Map) return;
     final u = e['u'];
     if (u is! String || u.isEmpty) return;
-    final k = e['k'] == 'audio' ? 'audio' : 'video';
+    final k = e['k'] == 'audio' ? 'audio' : (e['k'] == 'file' ? 'file' : 'video');
     final h = (e['h'] is num) ? (e['h'] as num).toInt() : 0;
     browser.addMedia(tab, u, element: k, height: h, hls: e['hls'] == true);
   }
@@ -763,8 +775,24 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
     }
   }
 
+  bool _wasCapture = false;
+
+  /// Capture was just switched on: look at the page that is already open.
+  void _onBrowser() {
+    final now = browser.captureMedia;
+    if (now && !_wasCapture && browser.current == tab) {
+      final c = tab.controller;
+      if (c != null && !tab.showHome) {
+        _scanMedia(c);
+        _scanLater(c);
+      }
+    }
+    _wasCapture = now;
+  }
+
   @override
   void dispose() {
+    browser.removeListener(_onBrowser);
     WidgetsBinding.instance.removeObserver(this);
     tab.controller = null;
     try {
