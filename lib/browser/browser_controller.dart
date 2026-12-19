@@ -218,6 +218,8 @@ const List<String> _gamblingDomains = [
   'facai777.me', 'facai777.com', 'facai777.net', 'facai777.vip',
   'facai.me', 'facai88.com', 'bbt88.site', 'bbt88.com', 'bbt88.net',
   'bbt88.vip', 'bbt88.live', 'bbt88.me',
+  'awta.premiunw.com', 'premiunw.com', 'jwn88.live', 'jwn88.com',
+  'joywin88.com', 'joywin88.live', 'qqfbc.com', 'qqfb.com', 'qqfb.live',
 ];
 
 /// Words that give a betting site away even when it uses a new mirror domain.
@@ -236,6 +238,7 @@ const List<String> _gamblingWords = [
   'facai', 'bbt88', 'bet88', 'bdt88', 'bd777', 'tk777', 'taka777', 'bdwin',
   'bajiwin', 'babu99', 'jili999', 'spin777', 'slot88', 'teenpatti',
   'andarbahar', 'superace', 'fortunegems', 'crazytime',
+  'premiunw', 'qqfb', 'joywin', 'jwn88', 'luckywheel', 'free-lottery',
 ];
 
 bool _isGamblingHost(String host) {
@@ -671,7 +674,10 @@ class BrowserController extends ChangeNotifier {
       tabs.any((t) => !t.showHome && (t.hasWebView || t.url.isNotEmpty));
 
   void openScreen() => visible.value = true;
-  void closeScreen() => visible.value = false;
+  void closeScreen() {
+    pauseMedia(); // leaving the browser: its videos stop
+    visible.value = false;
+  }
 
   BrowserTab newTab(
       {String? url, int? windowId, bool activate = true, bool incognito = false}) {
@@ -690,7 +696,10 @@ class BrowserController extends ChangeNotifier {
       _touch(from.id);
     }
     tabs.add(t);
-    if (activate) active = tabs.length - 1;
+    if (activate) {
+      active = tabs.length - 1;
+      pauseMedia(except: t);
+    }
     saveTabs();
     notifyListeners();
     return t;
@@ -733,10 +742,25 @@ class BrowserController extends ChangeNotifier {
     }
   }
 
+  static const _pauseJs =
+      "(function(){try{document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})}catch(e){}})();";
+
+  /// Stops sound / video in every tab except [except], so a video left in
+  /// another tab or site does not keep playing.
+  void pauseMedia({BrowserTab? except}) {
+    for (final t in tabs) {
+      if (identical(t, except)) continue;
+      try {
+        t.controller?.evaluateJavascript(source: _pauseJs);
+      } catch (_) {}
+    }
+  }
+
   void switchTo(int i) {
     if (i < 0 || i >= tabs.length || i == active) return;
     if (active < tabs.length) _touch(tabs[active].id);
     active = i;
+    pauseMedia(except: tabs[i]);
     barHidden.value = false;
     saveTabs();
     notifyListeners();

@@ -525,10 +525,8 @@ class DownloadManager extends ChangeNotifier {
     items.removeWhere((i) =>
         i.id.startsWith('imp_') && !_isSdmFolder(i.dirPath));
     notifyListeners();
-    // files from earlier installs show up by themselves when access is given
-    hasAllFilesAccess().then((ok) {
-      if (ok) importExisting();
-    });
+    // a fresh install starts empty: files left in Download/SDM are only
+    // added when the person asks for it (Allow access / pull to refresh)
   }
 
   Future<void> _save() async {
@@ -873,7 +871,6 @@ class DownloadManager extends ChangeNotifier {
   Future<void> refresh() async {
     await _wifiTick();
     await _save();
-    if (await hasAllFilesAccess()) await importExisting();
     notifyListeners();
   }
 
