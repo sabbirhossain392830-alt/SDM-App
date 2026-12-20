@@ -10,6 +10,8 @@ import 'l10n.dart';
 import 'download_manager.dart';
 import 'link_intake.dart' show rootNavigatorKey;
 import 'player/player_screen.dart' show isPlayable, playInSdm;
+import 'media_thumb.dart';
+import 'models.dart' show formatBytes;
 import 'open_file.dart' show openExternal;
 
 /// What to do with a downloaded zip: unzip it here, or open it elsewhere.
@@ -17,36 +19,117 @@ Future<void> zipActions(String path) async {
   final ctx = rootNavigatorKey.currentContext;
   if (ctx == null) return openExternal(path);
   final name = path.split('/').last;
+  int size = 0;
+  try {
+    size = File(path).lengthSync();
+  } catch (_) {}
+  final ext = name.contains('.') ? name.split('.').last.toUpperCase() : 'ZIP';
   final pick = await showModalBottomSheet<String>(
     context: ctx,
     showDragHandle: true,
-    builder: (c) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Text(name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.folder_zip_rounded),
-          title: const T('Extract here'),
-          subtitle: const T('Unzip into a new folder next to the file'),
-          onTap: () => Navigator.pop(c, 'x'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.open_in_new_rounded),
-          title: const T('Open with another app'),
-          onTap: () => Navigator.pop(c, 'o'),
-        ),
-        const SizedBox(height: 8),
-      ]),
-    ),
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (c) {
+      final cs = Theme.of(c).colorScheme;
+      Widget action(
+              IconData icon, String title, String sub, String key,
+              {bool primary = false}) =>
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Material(
+              color: primary
+                  ? cs.primary
+                  : cs.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => Navigator.pop(c, key),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 14),
+                  child: Row(children: [
+                    Icon(icon,
+                        size: 28,
+                        color: primary ? cs.onPrimary : cs.primary),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title,
+                                style: TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: primary ? cs.onPrimary : null)),
+                            if (sub.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(sub,
+                                    style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: primary
+                                            ? cs.onPrimary
+                                                .withValues(alpha: 0.85)
+                                            : cs.onSurfaceVariant)),
+                              ),
+                          ]),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          );
+      return SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            child: Row(children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(16)),
+                child: const Icon(Icons.folder_zip_rounded,
+                    color: Color(0xFFF59E0B), size: 30),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              height: 1.25)),
+                      const SizedBox(height: 3),
+                      Text('$ext  ·  ${formatBytes(size)}',
+                          style: TextStyle(
+                              fontSize: 13, color: cs.onSurfaceVariant)),
+                    ]),
+              ),
+            ]),
+          ),
+          action(Icons.unarchive_rounded, tr('Extract here'),
+              tr('Unzip into a new folder next to the file'), 'x',
+              primary: true),
+          action(Icons.auto_delete_rounded, tr('Extract and delete the zip'),
+              tr('Frees the space of the zip when it is done'), 'xd'),
+          action(Icons.open_in_new_rounded, tr('Open with another app'), '',
+              'o'),
+          const SizedBox(height: 12),
+        ]),
+      );
+    },
   );
   if (pick == 'x') {
     await extractZip(path);
+  } else if (pick == 'xd') {
+    await extractZip(path, deleteZip: true);
   } else if (pick == 'o') {
     await openExternal(path);
   }
@@ -86,13 +169,16 @@ int _unzipJob(List<String> a) {
   return n;
 }
 
-Future<void> extractZip(String path, {String password = ''}) async {
+Future<void> extractZip(String path,
+    {String password = '', bool deleteZip = false}) async {
   final ctx = rootNavigatorKey.currentContext;
   if (ctx == null) return;
   final out = _outFolder(path);
   // progress = size written so far / size of the archive (video archives are
   // mostly stored as they are, so this is close to the real figure)
   final prog = ValueNotifier<double>(0);
+  final info = ValueNotifier<String>('');
+  final started = DateTime.now();
   final total = File(path).lengthSync().clamp(1, 1 << 62);
   final poll = Timer.periodic(const Duration(milliseconds: 400), (_) {
     try {
@@ -104,6 +190,10 @@ Future<void> extractZip(String path, {String password = ''}) async {
         }
       }
       prog.value = (done / total).clamp(0.0, 0.97);
+      final secs = DateTime.now().difference(started).inMilliseconds / 1000;
+      final sp = secs > 0.5 ? done / secs : 0.0;
+      info.value =
+          '${formatBytes(done)} / ${formatBytes(total)}${sp > 0 ? '  ·  ${formatBytes(sp)}/s' : ''}';
     } catch (_) {}
   });
   showDialog<void>(
@@ -112,7 +202,8 @@ Future<void> extractZip(String path, {String password = ''}) async {
     barrierColor: Colors.black54,
     builder: (_) => PopScope(
       canPop: false,
-      child: _ExtractingDialog(name: path.split('/').last, progress: prog),
+      child: _ExtractingDialog(
+          name: path.split('/').last, progress: prog, info: info),
     ),
   );
   int? count;
@@ -156,6 +247,25 @@ Future<void> extractZip(String path, {String password = ''}) async {
       media.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     } catch (_) {}
     await DownloadManager.instance.addExtracted(path, media);
+    var zipDeleted = false;
+    if (deleteZip) {
+      try {
+        final dm = DownloadManager.instance;
+        final gone = dm.items.where((i) => i.savePath == path).toList();
+        if (gone.isNotEmpty) {
+          await dm.removeMany(gone, deleteFiles: true);
+        } else {
+          await File(path).delete();
+        }
+        zipDeleted = !File(path).existsSync();
+      } catch (_) {}
+    }
+    var outSize = 0;
+    try {
+      for (final e in Directory(out).listSync(recursive: true)) {
+        if (e is File) outSize += e.lengthSync();
+      }
+    } catch (_) {}
     if (!c2.mounted) return;
     await showModalBottomSheet<void>(
       context: c2,
@@ -164,7 +274,11 @@ Future<void> extractZip(String path, {String password = ''}) async {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (c) => _ExtractedSheet(
-          count: count ?? 0, out: out, media: media),
+          count: count ?? 0,
+          out: out,
+          media: media,
+          size: outSize,
+          zipDeleted: zipDeleted),
     );
     return;
   }
@@ -195,7 +309,7 @@ Future<void> extractZip(String path, {String password = ''}) async {
     ),
   );
   if (retry == true && field.text.isNotEmpty) {
-    await extractZip(path, password: field.text);
+    await extractZip(path, password: field.text, deleteZip: deleteZip);
   }
 }
 
@@ -203,7 +317,9 @@ Future<void> extractZip(String path, {String password = ''}) async {
 class _ExtractingDialog extends StatelessWidget {
   final String name;
   final ValueListenable<double> progress;
-  const _ExtractingDialog({required this.name, required this.progress});
+  final ValueListenable<String> info;
+  const _ExtractingDialog(
+      {required this.name, required this.progress, required this.info});
 
   @override
   Widget build(BuildContext context) {
@@ -232,10 +348,31 @@ class _ExtractingDialog extends StatelessWidget {
             const SizedBox(height: 22),
             ValueListenableBuilder<double>(
               valueListenable: progress,
-              builder: (_, v, __) => ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: v, minHeight: 5),
-              ),
+              builder: (_, v, __) => Column(children: [
+                Row(children: [
+                  Text('${(v * 100).floor()}%',
+                      style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary)),
+                  const Spacer(),
+                  ValueListenableBuilder<String>(
+                    valueListenable: info,
+                    builder: (_, t, __) => Flexible(
+                      child: Text(t,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 12.5, color: cs.onSurfaceVariant)),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(value: v, minHeight: 8),
+                ),
+              ]),
             ),
           ]),
         ),
@@ -249,8 +386,14 @@ class _ExtractedSheet extends StatelessWidget {
   final int count;
   final String out;
   final List<String> media;
+  final int size;
+  final bool zipDeleted;
   const _ExtractedSheet(
-      {required this.count, required this.out, required this.media});
+      {required this.count,
+      required this.out,
+      required this.media,
+      this.size = 0,
+      this.zipDeleted = false});
 
   @override
   Widget build(BuildContext context) {
@@ -272,8 +415,17 @@ class _ExtractedSheet extends StatelessWidget {
           const T('Extracted',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text('$count ${tr('files')}',
+          Text('$count ${tr('files')}  ·  ${formatBytes(size)}',
               style: TextStyle(color: cs.onSurfaceVariant)),
+          if (zipDeleted)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: T('Zip deleted',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: cs.primary)),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 6, 24, 8),
             child: Text(out,
@@ -303,16 +455,14 @@ class _ExtractedSheet extends StatelessWidget {
                   for (final p in media)
                     ListTile(
                       dense: true,
-                      leading: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                            color: cs.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12)),
-                        child: Icon(Icons.play_arrow_rounded, color: cs.primary),
-                      ),
+                      leading: MediaThumb(path: p, size: 48),
                       title: Text(p.split('/').last,
                           maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(_sizeOf(p),
+                          style: TextStyle(
+                              fontSize: 12, color: cs.onSurfaceVariant)),
+                      trailing: Icon(Icons.play_circle_outline_rounded,
+                          color: cs.primary),
                       onTap: () {
                         Navigator.pop(context);
                         playInSdm(p);
@@ -334,5 +484,13 @@ class _ExtractedSheet extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+String _sizeOf(String p) {
+  try {
+    return formatBytes(File(p).lengthSync());
+  } catch (_) {
+    return '';
   }
 }
