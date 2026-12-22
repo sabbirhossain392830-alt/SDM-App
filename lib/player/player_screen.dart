@@ -1275,45 +1275,42 @@ class _PlayerScreenState extends State<PlayerScreen>
             if (s != null) {
               const acc = Color(0xFF4DA3FF);
               if (s.level != null) {
-                al = s.side < 0 ? Alignment.centerLeft : Alignment.centerRight;
-                body = Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 34),
-                  child: Container(
-                    width: 64,
-                    height: 220,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xB3000000),
-                      borderRadius: BorderRadius.circular(32),
-                    ),
-                    child: Column(children: [
-                      Text(s.text,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 10),
-                      Expanded(
-                        child: Container(
-                          width: 8,
-                          decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(4)),
-                          alignment: Alignment.bottomCenter,
-                          child: FractionallySizedBox(
-                            heightFactor: s.level!.clamp(0.0, 1.0),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                  color: acc,
-                                  borderRadius: BorderRadius.circular(4)),
-                            ),
-                          ),
+                // brightness and volume share one indicator, in the middle
+                al = Alignment.center;
+                body = Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xC0000000),
+                    borderRadius: BorderRadius.circular(26),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(s.icon, color: Colors.white, size: 28),
+                    const SizedBox(width: 14),
+                    SizedBox(
+                      width: 170,
+                      height: 8,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: s.level!.clamp(0.0, 1.0),
+                          backgroundColor: Colors.white24,
+                          color: acc,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Icon(s.icon, color: Colors.white, size: 24),
-                    ]),
-                  ),
+                    ),
+                    const SizedBox(width: 14),
+                    SizedBox(
+                      width: 46,
+                      child: Text(s.text,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [FontFeature.tabularFigures()])),
+                    ),
+                  ]),
                 );
               } else if (s.sub != null) {
                 body = Container(
