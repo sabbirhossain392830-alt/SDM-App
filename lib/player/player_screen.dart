@@ -1275,66 +1275,72 @@ class _PlayerScreenState extends State<PlayerScreen>
             if (s != null) {
               const acc = Color(0xFF4DA3FF);
               if (s.level != null) {
-                // brightness and volume share one indicator, in the middle
-                al = Alignment.center;
-                body = Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
-                  decoration: BoxDecoration(
-                    color: const Color(0xCC000000),
-                    borderRadius: BorderRadius.circular(34),
-                    border: Border.all(color: Colors.white12),
-                    boxShadow: [
-                      BoxShadow(
-                          color: acc.withValues(alpha: 0.25),
-                          blurRadius: 28,
-                          spreadRadius: 1),
-                    ],
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    // the icon pops when it changes (low -> high, mute...)
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      transitionBuilder: (c, a) => ScaleTransition(
-                          scale: CurvedAnimation(
-                              parent: a, curve: Curves.easeOutBack),
-                          child: FadeTransition(opacity: a, child: c)),
-                      child: Icon(s.icon,
-                          key: ValueKey(s.icon.codePoint),
-                          color: Colors.white,
-                          size: 42),
+                // shown on the side opposite to the finger, so the finger
+                // never covers it: volume (right side) -> left, brightness
+                // (left side) -> right
+                al = s.side > 0 ? Alignment.centerLeft : Alignment.centerRight;
+                body = Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 30),
+                  child: Container(
+                    width: 52,
+                    height: 160,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC000000),
+                      borderRadius: BorderRadius.circular(26),
+                      border: Border.all(color: Colors.white12),
+                      boxShadow: [
+                        BoxShadow(
+                            color: acc.withValues(alpha: 0.22),
+                            blurRadius: 20,
+                            spreadRadius: 1),
+                      ],
                     ),
-                    const SizedBox(width: 18),
-                    SizedBox(
-                      width: 240,
-                      height: 14,
-                      // the bar glides to the new level
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(end: s.level!.clamp(0.0, 1.0)),
-                        duration: const Duration(milliseconds: 140),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, v, __) => ClipRRect(
-                          borderRadius: BorderRadius.circular(7),
-                          child: LinearProgressIndicator(
-                            value: v,
-                            backgroundColor: Colors.white24,
-                            color: acc,
+                    child: Column(children: [
+                      Text(s.text,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: [FontFeature.tabularFigures()])),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: Container(
+                          width: 8,
+                          decoration: BoxDecoration(
+                              color: Colors.white24,
+                              borderRadius: BorderRadius.circular(4)),
+                          alignment: Alignment.bottomCenter,
+                          // the bar glides to the new level
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: s.level!.clamp(0.0, 1.0)),
+                            duration: const Duration(milliseconds: 140),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, v, __) => FractionallySizedBox(
+                              heightFactor: v,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                    color: acc,
+                                    borderRadius: BorderRadius.circular(4)),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 18),
-                    SizedBox(
-                      width: 66,
-                      child: Text(s.text,
-                          textAlign: TextAlign.end,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              fontFeatures: [FontFeature.tabularFigures()])),
-                    ),
-                  ]),
+                      const SizedBox(height: 8),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        transitionBuilder: (c, a) => ScaleTransition(
+                            scale: CurvedAnimation(
+                                parent: a, curve: Curves.easeOutBack),
+                            child: FadeTransition(opacity: a, child: c)),
+                        child: Icon(s.icon,
+                            key: ValueKey(s.icon.codePoint),
+                            color: Colors.white,
+                            size: 22),
+                      ),
+                    ]),
+                  ),
                 );
               } else if (s.sub != null) {
                 body = Container(
