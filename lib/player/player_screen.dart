@@ -1279,35 +1279,59 @@ class _PlayerScreenState extends State<PlayerScreen>
                 al = Alignment.center;
                 body = Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                      const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
                   decoration: BoxDecoration(
-                    color: const Color(0xC0000000),
-                    borderRadius: BorderRadius.circular(26),
+                    color: const Color(0xCC000000),
+                    borderRadius: BorderRadius.circular(34),
+                    border: Border.all(color: Colors.white12),
+                    boxShadow: [
+                      BoxShadow(
+                          color: acc.withValues(alpha: 0.25),
+                          blurRadius: 28,
+                          spreadRadius: 1),
+                    ],
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(s.icon, color: Colors.white, size: 28),
-                    const SizedBox(width: 14),
+                    // the icon pops when it changes (low -> high, mute...)
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      transitionBuilder: (c, a) => ScaleTransition(
+                          scale: CurvedAnimation(
+                              parent: a, curve: Curves.easeOutBack),
+                          child: FadeTransition(opacity: a, child: c)),
+                      child: Icon(s.icon,
+                          key: ValueKey(s.icon.codePoint),
+                          color: Colors.white,
+                          size: 42),
+                    ),
+                    const SizedBox(width: 18),
                     SizedBox(
-                      width: 170,
-                      height: 8,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: s.level!.clamp(0.0, 1.0),
-                          backgroundColor: Colors.white24,
-                          color: acc,
+                      width: 240,
+                      height: 14,
+                      // the bar glides to the new level
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: s.level!.clamp(0.0, 1.0)),
+                        duration: const Duration(milliseconds: 140),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, v, __) => ClipRRect(
+                          borderRadius: BorderRadius.circular(7),
+                          child: LinearProgressIndicator(
+                            value: v,
+                            backgroundColor: Colors.white24,
+                            color: acc,
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 18),
                     SizedBox(
-                      width: 46,
+                      width: 66,
                       child: Text(s.text,
                           textAlign: TextAlign.end,
                           style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
                               fontFeatures: [FontFeature.tabularFigures()])),
                     ),
                   ]),
@@ -1359,7 +1383,12 @@ class _PlayerScreenState extends State<PlayerScreen>
             return AnimatedOpacity(
               duration: const Duration(milliseconds: 160),
               opacity: h == null ? 0 : 1,
-              child: Align(alignment: al, child: body),
+              child: AnimatedScale(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutBack,
+                scale: h == null ? 0.88 : 1,
+                child: Align(alignment: al, child: body),
+              ),
             );
           },
         ),
