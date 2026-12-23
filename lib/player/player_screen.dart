@@ -1285,31 +1285,28 @@ class _PlayerScreenState extends State<PlayerScreen>
                     width: 52,
                     height: 160,
                     padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(
-                      color: const Color(0xCC000000),
-                      borderRadius: BorderRadius.circular(26),
-                      border: Border.all(color: Colors.white12),
-                      boxShadow: [
-                        BoxShadow(
-                            color: acc.withValues(alpha: 0.22),
-                            blurRadius: 20,
-                            spreadRadius: 1),
-                      ],
-                    ),
+                    // no dark box: only the bar, number and icon, with a soft
+                    // shadow so they stay readable on any picture
                     child: Column(children: [
                       Text(s.text,
                           style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 12,
+                              fontSize: 13,
                               fontWeight: FontWeight.w800,
+                              shadows: [
+                                Shadow(color: Colors.black87, blurRadius: 6)
+                              ],
                               fontFeatures: [FontFeature.tabularFigures()])),
                       const SizedBox(height: 8),
                       Expanded(
                         child: Container(
                           width: 8,
                           decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(4)),
+                              color: Colors.white38,
+                              borderRadius: BorderRadius.circular(4),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black54, blurRadius: 6)
+                              ]),
                           alignment: Alignment.bottomCenter,
                           // the bar glides to the new level
                           child: TweenAnimationBuilder<double>(
@@ -1337,7 +1334,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                         child: Icon(s.icon,
                             key: ValueKey(s.icon.codePoint),
                             color: Colors.white,
-                            size: 22),
+                            shadows: const [
+                              Shadow(color: Colors.black87, blurRadius: 6)
+                            ],
+                            size: 24),
                       ),
                     ]),
                   ),
