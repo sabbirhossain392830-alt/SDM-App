@@ -918,7 +918,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!done) {
       // unfinished download: one compact row whose background fills from the
       // left as the download moves on
-      final tint = failed ? cs.error : cs.primary;
+      // the app's own blue (not the pale tone of the theme), so the fill looks
+      // the same as the logo and buttons in light and dark mode
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final tint = failed ? cs.error : AppTheme.seed;
+      final accent = failed
+          ? cs.error
+          : (dark ? const Color(0xFF60A5FA) : AppTheme.seed);
       final p = d.total > 0 ? d.progress : 0.0;
       final pct = d.total > 0 ? '${(p * 100).floor()}%' : '…';
       final right = running && d.finishing
@@ -952,12 +958,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(colors: [
-                          tint.withValues(alpha: 0.18),
-                          tint.withValues(alpha: 0.46),
+                          tint.withValues(alpha: dark ? 0.30 : 0.14),
+                          tint.withValues(alpha: dark ? 0.62 : 0.34),
                         ]),
                         border: Border(
                             right: BorderSide(
-                                color: tint.withValues(alpha: 0.9), width: 2)),
+                                color: accent, width: 2)),
                       ),
                     ),
                   ),
@@ -972,7 +978,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: FlowBar(
                     value: d.total > 0 ? d.progress : null,
                     running: true,
-                    color: tint,
+                    color: accent,
                     height: 3),
               ),
             Padding(
@@ -982,13 +988,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.24),
+                    color: tint.withValues(alpha: dark ? 0.32 : 0.14),
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: selected
                       ? Icon(Icons.check_circle_rounded,
                           color: cs.primary, size: 26)
-                      : Icon(kind.icon, color: tint, size: 24),
+                      : Icon(kind.icon, color: accent, size: 24),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
