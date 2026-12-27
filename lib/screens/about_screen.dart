@@ -28,8 +28,9 @@ class _AboutScreenState extends State<AboutScreen> {
   Future<void> _manualCheck() async {
     await up.check();
     if (!mounted) return;
+    // an error is shown in the card itself (no pop-up on top of it)
     final msg = up.error != null
-        ? up.error!
+        ? null
         : (up.available == null
             ? 'No new update right now. You have the latest version.'
             : null);
@@ -72,8 +73,32 @@ class _AboutScreenState extends State<AboutScreen> {
               ),
               const SizedBox(height: 4),
               Center(
-                child: Text(ver,
-                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14)),
+                child: ver.isEmpty
+                    ? const SizedBox(height: 30)
+                    : Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 7),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          gradient: const LinearGradient(colors: [
+                            Color(0xFF3B82F6),
+                            Color(0xFF6366F1),
+                          ]),
+                          boxShadow: [
+                            BoxShadow(
+                                color: const Color(0xFF3B82F6)
+                                    .withValues(alpha: 0.35),
+                                blurRadius: 14,
+                                offset: const Offset(0, 4)),
+                          ],
+                        ),
+                        child: Text('v${up.version}',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6)),
+                      ),
               ),
               const SizedBox(height: 14),
               Center(
@@ -138,10 +163,26 @@ class _AboutScreenState extends State<AboutScreen> {
         ],
       );
     } else if (up.error != null) {
-      body = Row(children: [
-        Icon(Icons.error_outline_rounded, color: cs.error),
-        const SizedBox(width: 12),
-        Expanded(child: T(up.error!, style: TextStyle(color: cs.error))),
+      // offline / server unreachable: a calm, clear panel with one retry
+      body = Column(children: [
+        const SizedBox(height: 6),
+        Container(
+          width: 68,
+          height: 68,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: cs.primary.withValues(alpha: 0.12),
+          ),
+          child: Icon(Icons.wifi_off_rounded, size: 34, color: cs.primary),
+        ),
+        const SizedBox(height: 14),
+        const T('No internet connection',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        const SizedBox(height: 6),
+        T('Connect to Wi-Fi or mobile data, then try again.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: cs.onSurfaceVariant, height: 1.35)),
+        const SizedBox(height: 6),
       ]);
     } else {
       body = Row(children: [
@@ -162,11 +203,18 @@ class _AboutScreenState extends State<AboutScreen> {
                 up.phase != UpdatePhase.downloading &&
                 up.phase != UpdatePhase.patching) ...[
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _manualCheck,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const T('Check for update'),
-              ),
+              if (up.error != null && info == null)
+                FilledButton.icon(
+                  onPressed: _manualCheck,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const T('Try again'),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: _manualCheck,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const T('Check for update'),
+                ),
             ],
             const SizedBox(height: 4),
             const Divider(height: 20),
