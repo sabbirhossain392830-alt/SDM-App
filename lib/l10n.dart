@@ -518,6 +518,7 @@ const Map<String, String> _bn = {
   'years ago': 'বছর আগে',
   'will be freed. The files are deleted from your phone.': 'খালি হবে। ফাইলগুলো ফোন থেকে মুছে যাবে।',
   'Other': 'অন্যান্য',
+  'Connect to Wi-Fi or mobile data, then try again.': 'Wi-Fi বা মোবাইল ডাটা চালু করে আবার চেষ্টা করুন।',
   'Zip deleted': 'জিপ মুছে ফেলা হয়েছে',
   'Frees the space of the zip when it is done': 'শেষ হলে জিপের জায়গা খালি হবে',
   'Extract and delete the zip': 'এক্সট্রাক্ট করে জিপ মুছে ফেলো',
