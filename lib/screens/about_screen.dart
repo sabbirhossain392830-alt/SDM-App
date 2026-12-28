@@ -77,26 +77,16 @@ class _AboutScreenState extends State<AboutScreen> {
                     ? const SizedBox(height: 30)
                     : Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 7),
+                            horizontal: 16, vertical: 6),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(20),
-                          gradient: const LinearGradient(colors: [
-                            Color(0xFF3B82F6),
-                            Color(0xFF6366F1),
-                          ]),
-                          boxShadow: [
-                            BoxShadow(
-                                color: const Color(0xFF3B82F6)
-                                    .withValues(alpha: 0.35),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4)),
-                          ],
+                          border: Border.all(color: cs.outline),
                         ),
                         child: Text('v${up.version}',
-                            style: const TextStyle(
-                                color: Colors.white,
+                            style: TextStyle(
+                                color: cs.onSurface,
                                 fontSize: 15,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 0.6)),
                       ),
               ),
