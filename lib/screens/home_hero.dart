@@ -95,8 +95,20 @@ class _HomeHeroState extends State<HomeHero> {
   }
 
   /// The search box opens the full search page (slides up from the bottom).
-  Future<void> _openSearch([String initial = '']) {
+  bool _opening = false;
+
+  Future<void> _openSearch([String initial = '']) async {
+    if (_opening) return;
+    _opening = true;
     FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await _push(initial);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _push(String initial) {
     return openSearchPage(
       context,
       heroTag: _heroTag,
@@ -143,7 +155,10 @@ class _HomeHeroState extends State<HomeHero> {
           tag: _heroTag,
           child: Material(
             type: MaterialType.transparency,
-            child: Container(
+            child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openSearch(_search.text),
+          child: Container(
           height: 58,
           decoration: BoxDecoration(
             color: dark ? Colors.white.withValues(alpha: 0.04) : cs.surface,
@@ -157,10 +172,11 @@ class _HomeHeroState extends State<HomeHero> {
               onPressed: _pasteIntoSearch,
             ),
             Expanded(
-              child: TextField(
+              child: IgnorePointer(
+                child: TextField(
                 controller: _search,
                 readOnly: true,
-                onTap: _openSearch,
+                canRequestFocus: false,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.search,
                 onSubmitted: _go,
@@ -174,6 +190,7 @@ class _HomeHeroState extends State<HomeHero> {
                   focusedBorder: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
                 ),
+              ),
               ),
             ),
             Padding(
@@ -189,6 +206,7 @@ class _HomeHeroState extends State<HomeHero> {
             ),
           ]),
         ),
+          ),
           ),
         ),
         if (widget.showShortcuts) ...[
