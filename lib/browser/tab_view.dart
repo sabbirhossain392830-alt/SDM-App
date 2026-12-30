@@ -251,6 +251,24 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
             return null;
           },
         );
+        // instant feedback on a link tap, before the page has answered
+        c.addJavaScriptHandler(
+          handlerName: 'drom_tap',
+          callback: (args) {
+            if (!mounted || tab.isLoading) return null;
+            tab.update(() {
+              tab.isLoading = true;
+              tab.progress = 5;
+            });
+            Future.delayed(const Duration(milliseconds: 2500), () {
+              // the page never started loading (script handled the tap)
+              if (mounted && tab.isLoading && tab.progress <= 5) {
+                tab.update(() => tab.isLoading = false);
+              }
+            });
+            return null;
+          },
+        );
         c.addJavaScriptHandler(
           handlerName: 'drom_media',
           callback: (args) {
@@ -716,6 +734,24 @@ class _WebHostState extends State<_WebHost> with WidgetsBindingObserver {
       (document.head||document.documentElement).appendChild(l);
     }catch(x){}
   },{passive:true,capture:true});
+  // no 300 ms wait on taps; pinch zoom stays
+  try{
+    var st=document.createElement('style');
+    st.textContent='a,button,input,select,label,summary,[role=button],[onclick]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}';
+    (document.head||document.documentElement).appendChild(st);
+  }catch(x){}
+  // the moment a link is tapped the app shows that the page is opening
+  addEventListener('click',function(e){
+    try{
+      if(e.defaultPrevented) return;
+      var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+      if(!a||(a.target&&a.target!=='_self')||a.hasAttribute('download')) return;
+      var u=new URL(a.href,location.href);
+      if(u.protocol!=='https:'&&u.protocol!=='http:') return;
+      if(u.href.split('#')[0]===location.href.split('#')[0]) return;
+      window.flutter_inappwebview.callHandler('drom_tap');
+    }catch(x){}
+  },false);
 })();
 ''';
 
