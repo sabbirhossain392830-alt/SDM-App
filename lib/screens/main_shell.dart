@@ -115,6 +115,8 @@ class _MainShellState extends State<MainShell>
           canPop: _i == 0 && !showBrowser,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop || showBrowser) return; // the browser handles its own back
+            // Play: a folder or a selection is open, that screen closes it
+            if (_i == 1 && HomeScreen.libraryBusy.value) return;
             // inside a settings page: go back one page first
             final n = _settingsNav.currentState;
             if (_i == 2 && n != null && n.canPop()) {

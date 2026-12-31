@@ -48,6 +48,10 @@ class HomeScreen extends StatefulWidget {
 
   /// true when it is the Play tab: speed card, filters and the downloads list.
   final bool library;
+
+  /// true while the Play tab has a folder open or files selected: the system
+  /// back button then closes that first, before the main screen changes tab.
+  static final ValueNotifier<bool> libraryBusy = ValueNotifier<bool>(false);
   const HomeScreen(
       {super.key,
       this.embedded = false,
@@ -638,6 +642,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _folder = null;
     }
     _sel.removeWhere((id) => !dm.items.any((e) => e.id == id));
+    if (widget.library) {
+      HomeScreen.libraryBusy.value = _folder != null || _selecting;
+    }
     return PopScope(
       canPop: !_selecting && _folder == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -757,6 +764,11 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!_hasAccess) _accessBanner(),
           if (widget.library && _folder != null) _folderBar() else _filters(),
           Expanded(
+            child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            child: KeyedSubtree(
+            key: ValueKey(_folder),
             // Pull down to refresh, like Chrome.
             child: RefreshIndicator(
               onRefresh: _refresh,
@@ -845,6 +857,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         },
                       );
                     }),
+            ),
+            ),
             ),
           ),
         ],
