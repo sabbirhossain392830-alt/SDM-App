@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'dart:io';
 
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_share.dart';
 import '../browser/download_prompt.dart';
@@ -26,6 +27,17 @@ import '../media_thumb.dart';
 import '../player/player_screen.dart' show cleanFileName;
 
 enum _Filter { all, active, completed }
+
+/// A folder of finished downloads shown in the Play tab.
+class _Folder {
+  final String path;
+  final List<DownloadItem> items;
+  _Folder(this.path, this.items);
+  String get name {
+    final parts = path.split('/').where((e) => e.isNotEmpty).toList();
+    return parts.isEmpty ? path : parts.last;
+  }
+}
 
 class HomeScreen extends StatefulWidget {
   /// true when opened from the browser's "Downloads" menu entry.
@@ -51,6 +63,42 @@ class _HomeScreenState extends State<HomeScreen> {
   _Filter _filter = _Filter.all;
   final Set<String> _sel = {};
 
+  /// Play tab: the folder that is open (null = the list of folders).
+  String? _folder;
+
+  /// ids of finished downloads that were already opened (no "new" badge).
+  Set<String> _seen = {};
+  bool _seenLoaded = false;
+
+  Future<void> _loadSeen() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final l = p.getStringList('play_seen');
+      if (l != null) {
+        _seen = l.toSet();
+      } else {
+        // first start with folders: everything that exists now counts as seen
+        _seen = dm.items
+            .where((e) => e.status == DlStatus.completed)
+            .map((e) => e.id)
+            .toSet();
+        await p.setStringList('play_seen', _seen.toList());
+      }
+    } catch (_) {}
+    _seenLoaded = true;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _markSeen(String id) async {
+    if (_seen.add(id)) {
+      if (mounted) setState(() {});
+      try {
+        final p = await SharedPreferences.getInstance();
+        await p.setStringList('play_seen', _seen.toList());
+      } catch (_) {}
+    }
+  }
+
   bool get _selecting => _sel.isNotEmpty;
 
   @override
@@ -59,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
     dm.addListener(_rebuild);
     dm.lowBattery.addListener(_onLowBattery);
     UpdateChecker.instance.addListener(_rebuild);
+    if (widget.library) _loadSeen();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !widget.embedded) {
         maybeShowWhatsNew(context);
@@ -444,7 +493,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Opens a finished file; says so when it was deleted or moved.
-  Future<void> _openFile(DownloadItem d) => openDownloaded(d.savePath);
+  Future<void> _openFile(DownloadItem d) {
+    _markSeen(d.id);
+    return openDownloaded(d.savePath);
+  }
 
   Future<void> _redownload(DownloadItem d) async {
     if (d.downloaded > 0 || d.status == DlStatus.completed) {
@@ -580,11 +632,23 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final items = _visible;
+    if (_folder != null &&
+        !dm.items.any((e) =>
+            e.status == DlStatus.completed && e.dirPath == _folder)) {
+      _folder = null;
+    }
     _sel.removeWhere((id) => !dm.items.any((e) => e.id == id));
     return PopScope(
-      canPop: !_selecting,
+      canPop: !_selecting && _folder == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(_sel.clear);
+        if (didPop) return;
+        setState(() {
+          if (_selecting) {
+            _sel.clear();
+          } else {
+            _folder = null;
+          }
+        });
       },
       child: Scaffold(
       appBar: _selecting
@@ -691,7 +755,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           const UpdateBanner(),
           if (!_hasAccess) _accessBanner(),
-          _filters(),
+          if (widget.library && _folder != null) _folderBar() else _filters(),
           Expanded(
             // Pull down to refresh, like Chrome.
             child: RefreshIndicator(
@@ -716,8 +780,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         for (final e in items)
                           if (e.status == DlStatus.completed) e
                       ];
+                      final asFolders = widget.library &&
+                          _folder == null &&
+                          _filter != _Filter.active;
+                      final inFolder = widget.library && _folder != null;
+                      final byDir = <String, List<DownloadItem>>{};
+                      if (asFolders) {
+                        for (final e in fin) {
+                          byDir.putIfAbsent(e.dirPath, () => []).add(e);
+                        }
+                      }
+                      final folders = [
+                        for (final k in byDir.keys) _Folder(k, byDir[k]!)
+                      ]..sort((a, b) =>
+                          a.name.toLowerCase().compareTo(b.name.toLowerCase()));
                       final entries = <Object>[
-                        if (_filter == _Filter.all) ...[...prog, ...fin] else ...items,
+                        if (inFolder)
+                          ...fin.where((e) => e.dirPath == _folder)
+                        else if (asFolders) ...[
+                          if (_filter == _Filter.all) ...prog,
+                          ...folders,
+                        ] else if (_filter == _Filter.all)
+                          ...[...prog, ...fin]
+                        else
+                          ...items,
                       ];
                       return ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
@@ -738,6 +824,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           .onSurfaceVariant)),
                             );
                           }
+                          if (e is _Folder) return _folderRow(e);
                           final d = e as DownloadItem;
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),
@@ -791,6 +878,103 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     ]);
+  }
+
+  Widget _folderBar() {
+    final cs = Theme.of(context).colorScheme;
+    final name = _folder!.split('/').where((e) => e.isNotEmpty).last;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 16, 8),
+      child: Row(children: [
+        IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => setState(() => _folder = null),
+        ),
+        Expanded(
+          child: Text(name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface)),
+        ),
+      ]),
+    );
+  }
+
+  Widget _folderRow(_Folder f) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = cs.brightness == Brightness.dark;
+    final unseen = f.items.where((e) => !_seen.contains(e.id)).length;
+    final n = f.items.length;
+    final countText = L10n.instance.isBn
+        ? '$n টি ফাইল'
+        : (n == 1 ? '1 file' : '$n files');
+    const vids = ['mp4', 'mkv', 'webm', 'avi', 'mov', '3gp'];
+    final allVideo = f.items.every((e) =>
+        vids.contains(e.fileName.split('.').last.toLowerCase()));
+    final label = allVideo
+        ? (L10n.instance.isBn
+            ? '$n টি ভিডিও'
+            : (n == 1 ? '1 video' : '$n videos'))
+        : countText;
+    final color = dark ? const Color(0xFF3B4452) : const Color(0xFFB9C4D6);
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => setState(() => _folder = f.path),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+        child: Row(children: [
+          SizedBox(
+            width: 84,
+            height: 64,
+            child: Stack(clipBehavior: Clip.none, children: [
+              Positioned.fill(
+                child: Icon(Icons.folder_rounded, size: 80, color: color),
+              ),
+              if (unseen > 0 && _seenLoaded)
+                Positioned(
+                  top: -4,
+                  left: 0,
+                  child: Container(
+                    constraints:
+                        const BoxConstraints(minWidth: 24, minHeight: 24),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                        color: Color(0xFFF43F5E), shape: BoxShape.circle),
+                    child: Text('$unseen',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(f.name,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25)),
+                  const SizedBox(height: 3),
+                  Text(label,
+                      style: TextStyle(
+                          fontSize: 13.5, color: cs.onSurfaceVariant)),
+                ]),
+          ),
+          Icon(Icons.chevron_right_rounded, color: cs.outline),
+        ]),
+      ),
+    );
   }
 
   Widget _filters() {
